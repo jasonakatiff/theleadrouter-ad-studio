@@ -61,6 +61,8 @@ class Phase0EngineeringGatesTest(unittest.TestCase):
             for rel in [
                 "packages/py/adstudio_money/adstudio_money",
                 "packages/ts/contracts/src",
+                "frontend/packages/contracts/src",
+                "frontend/packages/ui/src",
                 "backend/app/slices/catalog",
                 "backend/app/slices/delivery",
                 "backend/app/services",
@@ -77,6 +79,11 @@ class Phase0EngineeringGatesTest(unittest.TestCase):
             # Valid imports pass
             (root / "packages/py/adstudio_money/adstudio_money/__init__.py").write_text("from decimal import Decimal\n")
             (root / "packages/ts/contracts/src/index.ts").write_text("export interface ApiError { code: string }\n")
+            (root / "frontend/packages/contracts/src/index.ts").write_text("export interface ApiErrorDetail { code: string }\n")
+            (root / "frontend/packages/ui/src/StatusBadge.tsx").write_text("export const StatusBadge = () => null;\n")
+            (root / "frontend/packages/ui/src/index.ts").write_text(
+                "import type { ApiErrorDetail } from '@adstudio/contracts';\nexport { StatusBadge } from './StatusBadge';\nexport type { ApiErrorDetail };\n"
+            )
             (root / "backend/app/slices/catalog/__init__.py").write_text("from .service import get_brand\n__all__ = ['get_brand']\n")
             (root / "backend/app/slices/catalog/service.py").write_text("def get_brand(brand_id: str):\n    return brand_id\n")
             (root / "backend/app/slices/delivery/service.py").write_text("from app.slices.catalog import get_brand\n")
@@ -87,9 +94,12 @@ class Phase0EngineeringGatesTest(unittest.TestCase):
             )
             self.assertEqual(check_boundaries.evaluate(root, baseline), [])
 
-            # Violation A: package importing app code
+            # Violation A: package importing app code (including frontend/packages -> frontend/src)
             (root / "packages/py/adstudio_money/adstudio_money/bad.py").write_text("from app.models import Brand\n")
             (root / "packages/ts/contracts/src/bad.ts").write_text("import { x } from '../../../frontend/src/pages/BrandsPage';\n")
+            (root / "frontend/packages/ui/src/bad_alias.ts").write_text("import { x } from '@/pages/BrandsPage';\n")
+            (root / "frontend/packages/ui/src/bad_rel.ts").write_text("import { x } from '../../src/pages/BrandsPage';\n")
+            (root / "frontend/packages/ui/src/bad_rel_deep.ts").write_text("import { x } from '../../../src/pages/BrandsPage';\n")
             # Violation B: outside slice reaching slice internals
             (root / "backend/app/slices/delivery/bad.py").write_text("from app.slices.catalog.models import Brand\n")
             (root / "frontend/src/pages/BadPage.tsx").write_text("import { secret } from '../features/catalog/internal';\n")
@@ -100,9 +110,12 @@ class Phase0EngineeringGatesTest(unittest.TestCase):
             (root / "frontend/src/lib/badLib.ts").write_text("import BrandsPage from '../pages/BrandsPage';\n")
 
             errors = check_boundaries.evaluate(root, baseline)
-            self.assertGreaterEqual(len(errors), 7, errors)
+            self.assertGreaterEqual(len(errors), 10, errors)
             joined = "\n".join(errors)
             self.assertIn("package may not import app code", joined)
+            self.assertIn("frontend/packages/ui/src/bad_alias.ts: package may not import app code (@/pages/BrandsPage)", joined)
+            self.assertIn("frontend/packages/ui/src/bad_rel.ts: package may not import app code (../../src/pages/BrandsPage)", joined)
+            self.assertIn("frontend/packages/ui/src/bad_rel_deep.ts: package may not import app code (../../../src/pages/BrandsPage)", joined)
             self.assertIn("slice internal import", joined)
             self.assertIn("client entry may not import server-only module", joined)
             self.assertIn("logic layer may not import UI/route layer", joined)

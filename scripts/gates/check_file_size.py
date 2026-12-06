@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 MAX_LINES = 1000
-SCAN_ROOTS = ("backend/app", "frontend/src", "packages/py", "packages/ts")
+SCAN_ROOTS = ("backend/app", "frontend/src", "frontend/packages", "packages/py", "packages/ts")
 SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx"}
 DEFAULT_BASELINE = Path(__file__).resolve().parent / "file-size-baseline.json"
 

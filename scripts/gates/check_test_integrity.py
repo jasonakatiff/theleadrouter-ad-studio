@@ -35,6 +35,7 @@ def is_registered_test_path(rel: str, path: Path) -> bool:
     if path.name.endswith(TEST_SUFFIXES):
         return (
             rel.startswith("frontend/src/")
+            or rel.startswith("frontend/packages/")
             or rel.startswith("frontend/tests/")
             or rel.startswith("tests/unit/")
             or rel.startswith("packages/ts/")

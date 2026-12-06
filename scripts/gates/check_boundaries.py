@@ -131,16 +131,29 @@ def evaluate(root: Path, logic_ui_baseline_path: Path = DEFAULT_LOGIC_UI_BASELIN
                         f"{rel}: logic layer may not import UI/route layer ({mod}); extract shared primitives to core or a package"
                     )
 
-    # 3. TypeScript/JS packages under packages/ts/
-    for path in iter_files(root / "packages/ts", {".js", ".jsx", ".ts", ".tsx"}):
-        rel = path.relative_to(root).as_posix()
-        for spec in js_imports(path):
-            if spec.startswith("@/") or "frontend/" in spec or "backend/" in spec:
-                errors.append(f"{rel}: package may not import app code ({spec})")
-            elif spec.startswith("."):
-                resolved = (path.parent / spec).resolve()
-                if (root / "frontend").resolve() in resolved.parents:
+    # 3. TypeScript/JS packages under packages/ts/ and frontend/packages/
+    for pkg_base_rel in ("packages/ts", "frontend/packages"):
+        for path in iter_files(root / pkg_base_rel, {".js", ".jsx", ".ts", ".tsx"}):
+            rel = path.relative_to(root).as_posix()
+            parts = Path(rel).parts
+            pkg_root = (
+                (root / pkg_base_rel / parts[2]).resolve()
+                if len(parts) > 3
+                else (root / pkg_base_rel).resolve()
+            )
+            for spec in js_imports(path):
+                if (
+                    spec == "@"
+                    or spec.startswith("@/")
+                    or spec.startswith("src/")
+                    or "frontend/" in spec
+                    or "backend/" in spec
+                ):
                     errors.append(f"{rel}: package may not import app code ({spec})")
+                elif spec.startswith("."):
+                    resolved = (path.parent / spec).resolve()
+                    if resolved != pkg_root and pkg_root not in resolved.parents:
+                        errors.append(f"{rel}: package may not import app code ({spec})")
 
     # 4. Frontend slices, client.ts purity, and logic->UI checks
     for path in iter_files(root / "frontend/src", {".js", ".jsx", ".ts", ".tsx"}):
