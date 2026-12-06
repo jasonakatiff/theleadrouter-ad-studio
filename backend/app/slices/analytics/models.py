@@ -20,11 +20,24 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    event,
     func,
     text,
 )
 from sqlalchemy.orm import relationship
 from app.database import Base
+
+
+def _ensure_rls_after_create(_target, connection, **kw) -> None:
+    if connection.dialect.name == "postgresql" and not kw.get("tables"):
+        from app.slices.rls import ensure_rls_foundation
+
+        ensure_rls_foundation(connection)
+
+
+if not getattr(Base.metadata, "_adstudio_rls_listener_attached", False):
+    event.listen(Base.metadata, "after_create", _ensure_rls_after_create)
+    setattr(Base.metadata, "_adstudio_rls_listener_attached", True)
 
 
 def generate_uuid() -> str:
