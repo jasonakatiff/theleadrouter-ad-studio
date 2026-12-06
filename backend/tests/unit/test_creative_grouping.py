@@ -146,6 +146,7 @@ def test_group_suggestions_endpoint_handles_missing_and_provider_errors(monkeypa
     db = Mock()
     db.scalars.return_value.all.return_value = assets
 
+    monkeypatch.setattr(limiter, "enabled", True)
     limiter.reset()
     application = FastAPI()
     application.state.limiter = limiter
