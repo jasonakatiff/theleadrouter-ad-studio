@@ -16,7 +16,14 @@
     "user_themes",
     "installation_state",
     "telemetry_events",
-    "feedback_submissions"
+    "feedback_submissions",
+    "provider_connections",
+    "campaign_preferences",
+    "delivery_settings",
+    "delivery_api_requests",
+    "delivery_api_cooldowns",
+    "delivery_provider_cache",
+    "analytics_settings"
   ],
   "slices": {
     "platform": [
