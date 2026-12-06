@@ -128,8 +128,11 @@ def test_group_suggestions_endpoint_handles_missing_and_provider_errors(monkeypa
     from unittest.mock import Mock
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+    from slowapi import _rate_limit_exceeded_handler
+    from slowapi.errors import RateLimitExceeded
     from app.creatives import api as creatives_api
     from app.core.deps import get_current_active_user
+    from app.core.rate_limit import limiter
     from app.database import get_db
 
     user = SimpleNamespace(
@@ -143,7 +146,10 @@ def test_group_suggestions_endpoint_handles_missing_and_provider_errors(monkeypa
     db = Mock()
     db.scalars.return_value.all.return_value = assets
 
+    limiter.reset()
     application = FastAPI()
+    application.state.limiter = limiter
+    application.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     application.include_router(creatives_api.router, prefix="/api/v1/creatives")
     application.dependency_overrides[get_db] = lambda: db
     application.dependency_overrides[get_current_active_user] = lambda: user
@@ -192,4 +198,20 @@ def test_group_suggestions_endpoint_handles_missing_and_provider_errors(monkeypa
         body = ok_resp.json()
         assert body["groups"][0]["creative_ids"] == ["c1", "c2"]
         assert body["model"]
+
+        # Rate limit triggers 429 after 10 requests in a minute (3 already sent above)
+        for _ in range(7):
+            assert (
+                client.post(
+                    "/api/v1/creatives/group-suggestions",
+                    json={"creative_ids": ["c1", "c2"], "group_count": 2},
+                ).status_code
+                == 200
+            )
+        limited = client.post(
+            "/api/v1/creatives/group-suggestions",
+            json={"creative_ids": ["c1", "c2"], "group_count": 2},
+        )
+        assert limited.status_code == 429
+    limiter.reset()
 

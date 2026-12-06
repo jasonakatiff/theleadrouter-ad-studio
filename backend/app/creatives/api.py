@@ -4,11 +4,12 @@ from typing import Literal, Optional
 from uuid import uuid4
 import shutil
 
-from fastapi import APIRouter, Depends, File, UploadFile, Query
+from fastapi import APIRouter, Depends, File, Request, UploadFile, Query
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_active_user, require_permission
+from app.core.rate_limit import limiter
 from app.database import get_db
 from app.models import GeneratedAd, User
 from app.delivery.api import DeliveryRoute, page, problem
@@ -204,7 +205,9 @@ def register(
 
 
 @router.post("/group-suggestions")
+@limiter.limit("10/minute")
 def group_suggestions(
+    request: Request,
     payload: CreativeGroupRequest,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("campaigns:write")),
