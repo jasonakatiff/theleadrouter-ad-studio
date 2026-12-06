@@ -14,8 +14,9 @@ class DeliveryWorkers:
         self.stop_event = threading.Event()
         self.threads = []
 
-    def start(self, engine):
-        if not config.WORKER_ENABLED or self.threads:
+    def start(self, engine, enabled: bool | None = None):
+        active = config.WORKER_ENABLED if enabled is None else enabled
+        if not active or self.threads:
             return
         self.stop_event.clear()
         for name, tick in [("posting", posting_tick), ("sync", sync_tick), ("analytics", analytics_tick)]:

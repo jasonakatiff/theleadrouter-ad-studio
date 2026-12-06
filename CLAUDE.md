@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-Read [AGENTS.md](AGENTS.md) before working. It defines the canonical public
-repository, mandatory target checks and environment boundaries for every agent.
-This file adds architecture and coding context; keep it consistent with AGENTS.md.
+Read [AGENTS.md](AGENTS.md) and [.claude/rules/engineering-standards.md](.claude/rules/engineering-standards.md)
+before working. They define the canonical public repository, mandatory target checks,
+environment boundaries, and gated package/slice/table-isolation standards (`python3 scripts/gates/run_all.py`)
+for every agent. This file adds architecture and coding context; keep it consistent with AGENTS.md.
 
 ## Startup Checks
 

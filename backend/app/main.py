@@ -147,16 +147,12 @@ async def startup_event():
     from app.telemetry.instrumentation import install_instrumentation
     install_instrumentation(engine)
     collector.start()
-    from app.delivery.runtime import workers
-    workers.start(engine)
     emit("lifecycle", "application.started")
 
 
 @app.on_event("shutdown")
 async def shutdown_telemetry():
     emit("lifecycle", "application.stopped")
-    from app.delivery.runtime import workers
-    workers.stop()
     collector.stop()
 
 

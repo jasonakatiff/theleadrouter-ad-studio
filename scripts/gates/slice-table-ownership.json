@@ -1,0 +1,110 @@
+{
+  "root_identity_tables": [
+    "users",
+    "workspaces"
+  ],
+  "global_tables": [
+    "users",
+    "roles",
+    "permissions",
+    "user_roles",
+    "role_permissions",
+    "refresh_tokens",
+    "api_keys",
+    "workspaces",
+    "workspace_memberships",
+    "user_themes",
+    "installation_state",
+    "telemetry_events",
+    "feedback_submissions"
+  ],
+  "slices": {
+    "platform": [
+      "users",
+      "roles",
+      "permissions",
+      "user_roles",
+      "role_permissions",
+      "refresh_tokens",
+      "api_keys",
+      "workspaces",
+      "workspace_memberships",
+      "workspace_accounts",
+      "workspace_account_grants",
+      "workspace_audit_events",
+      "user_themes",
+      "installation_state"
+    ],
+    "telemetry": [
+      "telemetry_events",
+      "feedback_submissions"
+    ],
+    "catalog": [
+      "brands",
+      "products",
+      "customer_profiles",
+      "brand_profiles"
+    ],
+    "research": [
+      "verticals",
+      "facebook_pages",
+      "saved_searches",
+      "api_usage_logs",
+      "page_blacklist",
+      "keyword_blacklist",
+      "search_logs",
+      "scraped_ads",
+      "brand_scrapes",
+      "brand_scraped_ads"
+    ],
+    "connections": [
+      "provider_connections",
+      "meta_ads_connections",
+      "google_ads_connections",
+      "tiktok_ads_connections",
+      "leadrouter_connections",
+      "leadrouter_defaults",
+      "account_sync_jobs",
+      "account_snapshots"
+    ],
+    "creative_studio": [
+      "winning_ads",
+      "generated_ads",
+      "prompts",
+      "ad_styles",
+      "creative_assets",
+      "creative_events"
+    ],
+    "delivery": [
+      "campaign_presets",
+      "campaign_preferences",
+      "facebook_campaigns",
+      "facebook_adsets",
+      "facebook_ads",
+      "delivery_settings",
+      "delivery_jobs",
+      "managed_ads",
+      "delivery_syncs",
+      "ad_insights",
+      "delivery_api_requests",
+      "delivery_api_cooldowns",
+      "delivery_provider_cache",
+      "delivery_staged_insights",
+      "delivery_post_attempts",
+      "delivery_notifications"
+    ],
+    "analytics": [
+      "analytics_settings",
+      "analytics_sources",
+      "analytics_accounts",
+      "analytics_ads",
+      "analytics_insights",
+      "analytics_staged_rows",
+      "analytics_audit"
+    ],
+    "plugins": [
+      "plugin_installations",
+      "plugin_runs"
+    ]
+  }
+}

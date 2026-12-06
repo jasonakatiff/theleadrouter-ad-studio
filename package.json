@@ -1,0 +1,12 @@
+{
+  "name": "theleadrouter-ad-studio-monorepo",
+  "private": true,
+  "version": "2.0.0-rc.1",
+  "description": "Workspace root and engineering gates for theLeadRouter Ad Studio",
+  "scripts": {
+    "gates": "python3 scripts/gates/run_all.py",
+    "gates:ratchet-size": "python3 scripts/gates/check_file_size.py --write",
+    "test:gates": "PYTHONPATH=.:backend python3 -m unittest discover -s tests -v",
+    "test:hygiene": "python3 scripts/check_public_hygiene.py"
+  }
+}

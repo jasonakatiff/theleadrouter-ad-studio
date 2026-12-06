@@ -1,0 +1,10 @@
+{
+  "frontend/src/pages/ImageAds.jsx": {
+    "max": 1564,
+    "plan": "docs/plans/monorepo-slices-phase-0.md"
+  },
+  "frontend/src/pages/Research.jsx": {
+    "max": 1071,
+    "plan": "docs/plans/monorepo-slices-phase-0.md"
+  }
+}
