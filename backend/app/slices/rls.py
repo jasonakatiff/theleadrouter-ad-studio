@@ -17,9 +17,58 @@ RLS_POLICY = "workspace_isolation"
 RLS_SYSTEM_POLICY = "system_maintenance"
 IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 
-# Canonical registry of workspace-scoped tables with active forced PostgreSQL RLS.
-# Every non-global table moved into backend/app/slices/<slice>/models.py must register here.
-RLS_ENFORCED_TABLES: tuple[str, ...] = ()
+# Canonical registry of all 49 workspace-scoped tables with active forced PostgreSQL RLS.
+RLS_ENFORCED_TABLES: tuple[str, ...] = (
+    "account_snapshots",
+    "account_sync_jobs",
+    "ad_insights",
+    "ad_styles",
+    "analytics_accounts",
+    "analytics_ads",
+    "analytics_audit",
+    "analytics_insights",
+    "analytics_sources",
+    "analytics_staged_rows",
+    "api_usage_logs",
+    "brand_profiles",
+    "brand_scraped_ads",
+    "brand_scrapes",
+    "brands",
+    "campaign_presets",
+    "creative_assets",
+    "creative_events",
+    "customer_profiles",
+    "delivery_jobs",
+    "delivery_notifications",
+    "delivery_post_attempts",
+    "delivery_staged_insights",
+    "delivery_syncs",
+    "facebook_ads",
+    "facebook_adsets",
+    "facebook_campaigns",
+    "facebook_pages",
+    "generated_ads",
+    "google_ads_connections",
+    "keyword_blacklist",
+    "leadrouter_connections",
+    "leadrouter_defaults",
+    "managed_ads",
+    "meta_ads_connections",
+    "page_blacklist",
+    "plugin_installations",
+    "plugin_runs",
+    "products",
+    "prompts",
+    "saved_searches",
+    "scraped_ads",
+    "search_logs",
+    "tiktok_ads_connections",
+    "verticals",
+    "winning_ads",
+    "workspace_account_grants",
+    "workspace_accounts",
+    "workspace_audit_events",
+)
 
 
 def _valid_identifier(name: str) -> str:
@@ -28,15 +77,14 @@ def _valid_identifier(name: str) -> str:
     return name
 
 
-def ensure_rls_role(connection: Any) -> None:
-    """Create non-superuser NOBYPASSRLS roles for slice requests and system maintenance.
+def _current_schema(connection: Any) -> str:
+    raw = connection.execute(text("SELECT current_schema()")).scalar() or "public"
+    return _valid_identifier(str(raw))
 
-    - adstudio_app: assumed via SET LOCAL ROLE on workspace-scoped slice transactions;
-      strictly subject to workspace_isolation policy (NOT a member of adstudio_system).
-    - adstudio_system: granted to the migration/worker connection role (never to adstudio_app)
-      so Alembic migrations and cross-workspace worker queue claims work even on non-superuser
-      managed PostgreSQL services (Neon, RDS).
-    """
+
+def ensure_rls_role(connection: Any) -> None:
+    """Create non-superuser NOBYPASSRLS roles for slice requests and system maintenance."""
+    schema = _current_schema(connection)
     for role_name in (RLS_ROLE, RLS_SYSTEM_ROLE):
         role = _valid_identifier(role_name)
         exists = connection.execute(
@@ -49,18 +97,20 @@ def ensure_rls_role(connection: Any) -> None:
                 )
             )
         connection.execute(text(f"GRANT {role} TO CURRENT_USER"))
-        connection.execute(text(f"GRANT USAGE ON SCHEMA public TO {role}"))
+        connection.execute(text(f'GRANT USAGE ON SCHEMA "{schema}" TO {role}'))
         connection.execute(
             text(
-                f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role}"
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{schema}" TO {role}'
             )
         )
         connection.execute(
-            text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role}")
+            text(
+                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{schema}" TO {role}'
+            )
         )
         connection.execute(
             text(
-                f"ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+                f'ALTER DEFAULT PRIVILEGES IN SCHEMA "{schema}" '
                 f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {role}"
             )
         )
@@ -117,6 +167,7 @@ def audit_database_rls(
     connection: Any, expected_tables: Iterable[str] = RLS_ENFORCED_TABLES
 ) -> list[str]:
     """Verify pg_class forced RLS flags and pg_policies entries for expected workspace tables."""
+    schema = _current_schema(connection)
     findings: list[str] = []
     for raw_name in expected_tables:
         tbl = _valid_identifier(raw_name)
@@ -126,13 +177,13 @@ def audit_database_rls(
                 SELECT c.relrowsecurity, c.relforcerowsecurity
                 FROM pg_class c
                 JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = 'public' AND c.relname = :tbl AND c.relkind = 'r'
+                WHERE n.nspname = :schema AND c.relname = :tbl AND c.relkind = 'r'
                 """
             ),
-            {"tbl": tbl},
+            {"schema": schema, "tbl": tbl},
         ).fetchone()
         if row is None:
-            findings.append(f"{tbl}: table missing from public schema")
+            findings.append(f"{tbl}: table missing from {schema} schema")
             continue
         relrowsecurity, relforcerowsecurity = bool(row[0]), bool(row[1])
         if not relrowsecurity or not relforcerowsecurity:
@@ -144,10 +195,10 @@ def audit_database_rls(
                 """
                 SELECT 1
                 FROM pg_policies
-                WHERE schemaname = 'public' AND tablename = :tbl AND policyname = :policy
+                WHERE schemaname = :schema AND tablename = :tbl AND policyname = :policy
                 """
             ),
-            {"tbl": tbl, "policy": RLS_POLICY},
+            {"schema": schema, "tbl": tbl, "policy": RLS_POLICY},
         ).scalar()
         if not has_policy:
             findings.append(f"{tbl}: missing '{RLS_POLICY}' policy in pg_policies")

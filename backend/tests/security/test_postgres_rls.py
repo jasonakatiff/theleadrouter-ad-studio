@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 from app.slices.rls import (
+    RLS_ENFORCED_TABLES,
     RLS_ROLE,
     activate_workspace_rls,
     audit_database_rls,
@@ -111,3 +112,20 @@ def test_rls_foundation_enforces_workspace_isolation_against_raw_sql_and_resets_
         with engine.begin() as conn:
             conn.execute(text("DROP TABLE IF EXISTS test_rls_brands CASCADE"))
         engine.dispose()
+
+
+def test_all_49_workspace_tables_enforce_forced_rls_in_live_postgres():
+    from app.database import Base
+    import app.models  # noqa: F401
+
+    assert len(RLS_ENFORCED_TABLES) == 49
+    engine = _isolated_engine()
+    try:
+        with engine.begin() as conn:
+            Base.metadata.create_all(bind=conn)
+            ensure_rls_foundation(conn)
+            findings = audit_database_rls(conn, RLS_ENFORCED_TABLES)
+            assert findings == [], findings
+    finally:
+        engine.dispose()
+

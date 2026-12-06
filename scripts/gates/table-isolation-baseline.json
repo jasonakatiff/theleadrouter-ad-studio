@@ -1,14 +1,7 @@
 [
-  "backend/app/analytics/models.py:analytics_ads->creative_assets",
-  "backend/app/analytics/models.py:analytics_sources->google_ads_connections",
-  "backend/app/analytics/models.py:analytics_sources->tiktok_ads_connections",
-  "backend/app/delivery/models.py:delivery_jobs->creative_assets",
-  "backend/app/delivery/models.py:delivery_jobs->generated_ads",
-  "backend/app/delivery/models.py:managed_ads->creative_assets",
-  "backend/app/delivery/models.py:managed_ads->generated_ads",
-  "backend/app/models.py:account_snapshots->workspace_accounts",
-  "backend/app/models.py:account_sync_jobs->workspace_accounts",
-  "backend/app/models.py:generated_ads->brands",
-  "backend/app/models.py:generated_ads->products",
-  "backend/app/models.py:workspace_accounts->meta_ads_connections"
+  "backend/app/slices/analytics/models.py:analytics_sources->google_ads_connections",
+  "backend/app/slices/analytics/models.py:analytics_sources->tiktok_ads_connections",
+  "backend/app/slices/connections/models.py:account_snapshots->workspace_accounts",
+  "backend/app/slices/connections/models.py:account_sync_jobs->workspace_accounts",
+  "backend/app/slices/platform/models.py:workspace_accounts->meta_ads_connections"
 ]
