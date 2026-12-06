@@ -13,8 +13,9 @@ from app.database import get_db
 from app.models import GeneratedAd, User
 from app.delivery.api import DeliveryRoute, page, problem
 from app.creatives.analysis import analyze_media, failure_message, MODEL
+from app.creatives.grouping import suggest_creative_groups
 from app.creatives.models import CreativeAsset, CreativeEvent
-from app.creatives.schemas import CreativeMetadata, MetadataEdit
+from app.creatives.schemas import CreativeGroupRequest, CreativeMetadata, MetadataEdit
 from app.creatives.service import event, lock_asset, register_generated, now
 
 router = APIRouter(route_class=DeliveryRoute)
@@ -200,6 +201,40 @@ def register(
         problem(409, "ARCHIVED", "This creative was archived")
     db.commit()
     return asset_json(db, asset, user)
+
+
+@router.post("/group-suggestions")
+def group_suggestions(
+    payload: CreativeGroupRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    rows = db.scalars(
+        select(CreativeAsset).where(
+            CreativeAsset.id.in_(payload.creative_ids),
+            CreativeAsset.archived_at.is_(None),
+        )
+    ).all()
+    by_id = {asset.id: asset for asset in rows}
+    missing = [cid for cid in payload.creative_ids if cid not in by_id]
+    if missing:
+        problem(
+            404,
+            "NOT_FOUND",
+            "One or more selected creatives could not be found",
+        )
+    ordered_assets = [by_id[cid] for cid in payload.creative_ids]
+    try:
+        groups = suggest_creative_groups(
+            ordered_assets,
+            group_count=payload.group_count,
+            max_per_group=payload.max_per_group,
+            base_name=payload.base_name,
+        )
+    except Exception as error:
+        capture_exception(error, "creatives.group_suggestions")
+        problem(502, "GROUPING_FAILED", failure_message(error))
+    return {"groups": groups, "model": MODEL}
 
 
 @router.get("/{asset_id}")

@@ -36,18 +36,36 @@ async function transaction(key, mode, value) {
     });
 }
 
+function stripMediaMetadata(media) {
+    const { file: _file, previewUrl, ...creative } = media;
+    return {
+        ...creative,
+        previewUrl: previewUrl?.startsWith('blob:') ? null : previewUrl,
+    };
+}
+
+function restoreMediaList(list = [], storedList = []) {
+    return list.map((creative) => {
+        const file = storedList.find((item) => item.id === creative.id)?.file;
+        return {
+            ...creative,
+            file: file || null,
+            previewUrl: file ? URL.createObjectURL(file) : creative.previewUrl,
+            needsUpload: !file && !creative.previewUrl && !creative.imageUrl && !creative.videoUrl,
+        };
+    });
+}
+
 export function draftMetadata(state) {
     return {
         ...state,
         creativeData: {
             ...state.creativeData,
-            creatives: state.creativeData.creatives.map((media) => {
-                const { file: _file, previewUrl, ...creative } = media;
-                return {
-                    ...creative,
-                    previewUrl: previewUrl?.startsWith('blob:') ? null : previewUrl,
-                };
-            }),
+            creatives: (state.creativeData.creatives || []).map(stripMediaMetadata),
+            adGroups: (state.creativeData.adGroups || []).map((group) => ({
+                ...group,
+                creatives: (group.creatives || []).map(stripMediaMetadata),
+            })),
         },
     };
 }
@@ -62,15 +80,21 @@ export async function loadCampaignDraft(key) {
     const stored = await transaction(key, 'readonly');
     const draft = metadata ? JSON.parse(metadata) : stored;
     if (!draft) return null;
-    draft.creativeData.creatives = draft.creativeData.creatives.map((creative) => {
-        const file = stored?.creativeData.creatives.find((item) => item.id === creative.id)?.file;
-        return {
-            ...creative,
-            file: file || null,
-            previewUrl: file ? URL.createObjectURL(file) : creative.previewUrl,
-            needsUpload: !file && !creative.previewUrl && !creative.imageUrl && !creative.videoUrl,
-        };
-    });
+    draft.creativeData.creatives = restoreMediaList(
+        draft.creativeData.creatives || [],
+        stored?.creativeData?.creatives || [],
+    );
+    if (Array.isArray(draft.creativeData.adGroups)) {
+        draft.creativeData.adGroups = draft.creativeData.adGroups.map((group) => {
+            const storedGroup = stored?.creativeData?.adGroups?.find(
+                (item) => item.id === group.id,
+            );
+            return {
+                ...group,
+                creatives: restoreMediaList(group.creatives || [], storedGroup?.creatives || []),
+            };
+        });
+    }
     return draft;
 }
 
