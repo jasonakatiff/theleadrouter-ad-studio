@@ -163,3 +163,114 @@ def test_preflight_rejects_existing_adset_in_multi_group_launch(monkeypatch):
     )
     response = campaign_settings.preflight(payload, db=Mock(), user=Mock())
     assert response.status_code == 400
+
+
+def test_preflight_validates_split_mode_even_with_empty_group_arrays(monkeypatch):
+    monkeypatch.setattr(facebook_api, "get_facebook_service", lambda db, user: _mock_facebook_service())
+    payload = campaign_settings.PreflightRequest(
+        ad_account_id="act_123",
+        campaignData={"name": "Split Test", "objective": "OUTCOME_SALES", "budgetType": "ABO", "isExisting": False},
+        adsetData=_base_adset("base", "Base", "25"),
+        adsetsData=[
+            _base_adset("g1", "Split - Group 1", "25"),
+            _base_adset("g2", "Split - Group 2", "25"),
+        ],
+        creativeData={
+            "groupMode": "split_even",
+            "pageId": "page_1",
+            "instagramId": None,
+            "websiteUrl": "https://example.com/offer",
+            "urlParameters": "utm_source=meta",
+            "cta": "LEARN_MORE",
+            "creatives": [
+                {"id": "c1", "name": "img1.png", "mediaType": "image"},
+                {"id": "c2", "name": "img2.png", "mediaType": "image"},
+            ],
+            "headlines": ["Shared Headline"],
+            "bodies": ["Shared Body"],
+            "description": "Shared Desc",
+            "adGroups": [
+                {
+                    "id": "g1",
+                    "name": "Split - Group 1",
+                    "creativeIds": ["c1"],
+                    "creatives": [],
+                    "headlines": [""],
+                    "bodies": [""],
+                    "description": "",
+                },
+                {
+                    "id": "g2",
+                    "name": "Split - Group 2",
+                    "creativeIds": ["c2"],
+                    "creatives": [],
+                    "headlines": [""],
+                    "bodies": [""],
+                    "description": "",
+                },
+            ],
+        },
+        adsData=[
+            {"id": "ad1", "adGroupId": "g1", "name": "Ad 1", "creativeId": "c1", "headlineIndex": 0, "bodyIndex": 0},
+            {"id": "ad2", "adGroupId": "g2", "name": "Ad 2", "creativeId": "c2", "headlineIndex": 0, "bodyIndex": 0},
+        ],
+    )
+    result = campaign_settings.preflight(payload, db=Mock(), user=Mock())
+    assert len(result["adsets"]) == 2
+    assert len(result["ads"]) == 2
+    assert result["ads"][0]["headline"] == "Shared Headline"
+    assert result["ads"][0]["description"] == "Shared Desc"
+    assert result["ads"][1]["adset_name"] == "Split - Group 2"
+
+    # Assigning a creative outside the group's creativeIds is rejected.
+    bad_payload = payload.model_copy(
+        update={
+            "adsData": [
+                {"id": "ad1", "adGroupId": "g1", "name": "Ad 1", "creativeId": "c2", "headlineIndex": 0, "bodyIndex": 0},
+            ]
+        }
+    )
+    bad_resp = campaign_settings.preflight(bad_payload, db=Mock(), user=Mock())
+    assert bad_resp.status_code == 400
+
+
+def test_preflight_rejects_negative_indices_bool_indices_and_invalid_fb_adset_id(monkeypatch):
+    monkeypatch.setattr(facebook_api, "get_facebook_service", lambda db, user: _mock_facebook_service())
+    base_kwargs = dict(
+        ad_account_id="act_123",
+        campaignData={"name": "Validation Test", "objective": "OUTCOME_SALES", "budgetType": "ABO", "isExisting": False},
+        adsetData=_base_adset("base", "Base", "25"),
+        creativeData={
+            "pageId": "page_1",
+            "websiteUrl": "https://example.com/offer",
+            "urlParameters": "",
+            "creatives": [{"id": "c1", "name": "img1.png", "mediaType": "image"}],
+            "headlines": ["H"],
+            "bodies": ["B"],
+        },
+    )
+    for bad_ad in [
+        {"id": "ad1", "name": "Ad 1", "creativeId": "c1", "headlineIndex": -1, "bodyIndex": 0},
+        {"id": "ad1", "name": "Ad 1", "creativeId": "c1", "headlineIndex": 0, "bodyIndex": -1},
+        {"id": "ad1", "name": "Ad 1", "creativeId": "c1", "headlineIndex": True, "bodyIndex": 0},
+        {"id": "ad1", "name": "Ad 1", "creativeId": "c1", "headlineIndex": "0", "bodyIndex": 0},
+    ]:
+        resp = campaign_settings.preflight(
+            campaign_settings.PreflightRequest(**base_kwargs, adsData=[bad_ad]),
+            db=Mock(),
+            user=Mock(),
+        )
+        assert resp.status_code == 400
+
+    bad_existing = _base_adset("base", "Base", "25")
+    bad_existing["isExisting"] = True
+    bad_existing["fbAdsetId"] = "../me/accounts"
+    resp = campaign_settings.preflight(
+        campaign_settings.PreflightRequest(
+            **{**base_kwargs, "adsetData": bad_existing},
+            adsData=[{"id": "ad1", "name": "Ad 1", "creativeId": "c1", "headlineIndex": 0, "bodyIndex": 0}],
+        ),
+        db=Mock(),
+        user=Mock(),
+    )
+    assert resp.status_code == 400

@@ -1,4 +1,5 @@
 from app.telemetry.runtime import capture_exception
+import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 from datetime import datetime, timezone
@@ -423,8 +424,11 @@ def preflight(
                         "Each ad group requires a unique identifier."
                     )
                 if raw_item.get("isExisting"):
+                    fb_adset_id = str(raw_item.get("fbAdsetId") or "")
+                    if not re.fullmatch(r"[0-9]+", fb_adset_id):
+                        raise CampaignValidationError("Select a valid existing ad set.")
                     reviewed = dict(
-                        AdSet(raw_item.get("fbAdsetId"), api=service.api).api_get(
+                        AdSet(fb_adset_id, api=service.api).api_get(
                             fields=[
                                 "id",
                                 "name",
@@ -449,8 +453,11 @@ def preflight(
                 adsets_by_id[local_id] = reviewed_with_id
             adset_review = adsets_review[0]
         elif adset.get("isExisting"):
+            fb_adset_id = str(adset.get("fbAdsetId") or "")
+            if not re.fullmatch(r"[0-9]+", fb_adset_id):
+                raise CampaignValidationError("Select a valid existing ad set.")
             adset_review = dict(
-                AdSet(adset.get("fbAdsetId"), api=service.api).api_get(
+                AdSet(fb_adset_id, api=service.api).api_get(
                     fields=[
                         "id",
                         "name",
@@ -494,9 +501,10 @@ def preflight(
             for group in (creative.get("adGroups") or [])
             if isinstance(group, dict) and group.get("id")
         }
+        is_manual_groups = creative.get("groupMode") == "manual"
         ads = []
         for ad in payload.adsData:
-            if not ad.get("name", "").strip():
+            if not isinstance(ad.get("name"), str) or not ad["name"].strip():
                 raise CampaignValidationError("Every ad needs a name.")
             group_id = ad.get("adGroupId")
             target_adset = None
@@ -507,41 +515,63 @@ def preflight(
                     )
                 target_adset = adsets_by_id[str(group_id)]
             group_creative = groups_by_id.get(str(group_id)) if group_id else None
-            headlines_source = (
-                group_creative["headlines"]
-                if group_creative and isinstance(group_creative.get("headlines"), list)
-                else creative.get("headlines", [])
-            )
-            bodies_source = (
-                group_creative["bodies"]
-                if group_creative and isinstance(group_creative.get("bodies"), list)
-                else creative.get("bodies", [])
-            )
-            creatives_source = (
-                group_creative["creatives"]
-                if group_creative and isinstance(group_creative.get("creatives"), list)
-                else creative.get("creatives", [])
-            )
-            description_value = (
-                group_creative.get("description", "")
-                if group_creative and "description" in group_creative
-                else creative.get("description", "")
-            )
+            if adsets_review is not None and is_manual_groups:
+                if not group_creative:
+                    raise CampaignValidationError(
+                        "Ad variant references a missing ad group."
+                    )
+                headlines_source = group_creative.get("headlines")
+                bodies_source = group_creative.get("bodies")
+                creatives_source = group_creative.get("creatives")
+                description_value = group_creative.get("description", "")
+            else:
+                if (
+                    adsets_review is not None
+                    and group_creative
+                    and isinstance(group_creative.get("creativeIds"), list)
+                    and ad.get("creativeId") not in group_creative["creativeIds"]
+                ):
+                    raise CampaignValidationError(
+                        "Ad creative does not belong to the assigned ad group."
+                    )
+                headlines_source = creative.get("headlines")
+                bodies_source = creative.get("bodies")
+                creatives_source = creative.get("creatives")
+                description_value = creative.get("description", "")
+            headline_index = ad.get("headlineIndex")
+            body_index = ad.get("bodyIndex")
+            if (
+                not isinstance(headlines_source, list)
+                or not isinstance(bodies_source, list)
+                or not isinstance(creatives_source, list)
+                or type(headline_index) is not int
+                or type(body_index) is not int
+                or headline_index < 0
+                or body_index < 0
+            ):
+                raise CampaignValidationError(
+                    "Ad variant references missing media or copy."
+                )
             try:
                 headline, body = (
-                    headlines_source[ad["headlineIndex"]],
-                    bodies_source[ad["bodyIndex"]],
+                    headlines_source[headline_index],
+                    bodies_source[body_index],
                 )
                 media = next(
                     item
                     for item in creatives_source
-                    if item["id"] == ad["creativeId"]
+                    if isinstance(item, dict) and item.get("id") == ad.get("creativeId")
                 )
             except (KeyError, IndexError, StopIteration):
                 raise CampaignValidationError(
                     "Ad variant references missing media or copy."
                 )
-            if not headline.strip() or not body.strip():
+            if (
+                not isinstance(headline, str)
+                or not isinstance(body, str)
+                or not headline.strip()
+                or not body.strip()
+            ):
                 raise CampaignValidationError(
                     "Each ad requires a nonempty headline and primary text."
                 )
