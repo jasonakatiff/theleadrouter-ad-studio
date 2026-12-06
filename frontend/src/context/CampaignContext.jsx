@@ -40,7 +40,15 @@ export const CampaignProvider = ({ children, persist = false, draftScope = 'syst
         loadCampaignDraft(key)
             .then((draft) => {
                 if (!cancelled && draft) {
-                    setState({ ...defaultWizardState(), ...draft });
+                    const defaults = defaultWizardState();
+                    setState({
+                        ...defaults,
+                        ...draft,
+                        creativeData: {
+                            ...defaults.creativeData,
+                            ...(draft.creativeData || {}),
+                        },
+                    });
                     setDraftStatus('Draft restored');
                 }
             })
@@ -103,6 +111,12 @@ export const CampaignProvider = ({ children, persist = false, draftScope = 'syst
                     )
                         next.adsetData = normalizeObjective(value.objective, next.adsetData);
                 }
+                if (field === 'adsetData' && value?.isExisting && previous.creativeData?.groupMode !== 'single') {
+                    next.creativeData = {
+                        ...previous.creativeData,
+                        groupMode: 'single',
+                    };
+                }
                 return next;
             }),
         [],
@@ -156,9 +170,13 @@ export const CampaignProvider = ({ children, persist = false, draftScope = 'syst
         try {
             await saveQueue.current;
             if (key) await clearCampaignDraft(key);
-            for (const creative of latest.current.creativeData.creatives)
+            for (const creative of latest.current.creativeData.creatives || [])
                 if (creative.previewUrl?.startsWith('blob:'))
                     URL.revokeObjectURL(creative.previewUrl);
+            for (const group of latest.current.creativeData.adGroups || [])
+                for (const creative of group.creatives || [])
+                    if (creative.previewUrl?.startsWith('blob:'))
+                        URL.revokeObjectURL(creative.previewUrl);
             setState(defaultWizardState());
             setDraftError('');
         } catch (error) {

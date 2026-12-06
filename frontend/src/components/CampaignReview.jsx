@@ -85,18 +85,26 @@ export function CampaignReview({ onBack }) {
             setPublishing(false);
         }
     };
+    const adsetCount =
+        publishProgress?.adsetIds?.length ||
+        review?.adsets?.length ||
+        1;
     if (publishProgress?.complete)
         return (
             <div className="text-center py-10">
                 <CheckCircle2 size={48} className="mx-auto text-success mb-4" />
                 <h2 className="text-2xl font-bold mb-3">
                     {state.adsData.length} paused ads {publishProgress.queued ? 'queued' : 'created'}
+                    {adsetCount > 1 ? ` across ${adsetCount} ad sets` : ''}
                 </h2>
                 <p className="text-secondary">
                     {publishProgress.queued ? 'Your ads will post at the shared cadence. Follow their progress in the posting queue.' : 'Review and activate them in Meta Ads Manager when ready.'}
                 </p>
                 <p className="text-sm text-muted mt-3">
-                    Campaign: {publishProgress.campaignId} · Ad set: {publishProgress.adsetId}
+                    Campaign: {publishProgress.campaignId} ·{' '}
+                    {publishProgress.adsetIds?.length > 1
+                        ? `Ad sets (${publishProgress.adsetIds.length}): ${publishProgress.adsetIds.join(', ')}`
+                        : `Ad set: ${publishProgress.adsetId}`}
                 </p>
                 {publishProgress.queued && <Link to="/posting-queue" className="studio-button mt-4">View posting queue</Link>}
                 <button
@@ -170,7 +178,7 @@ export function CampaignReview({ onBack }) {
                     </div>
                     {[
                         ['Campaign', review.campaign],
-                        ['Ad set', review.adset],
+                        ...(review.adsets?.length > 1 ? [] : [['Ad set', review.adset]]),
                     ].map(([label, payload]) => (
                         <section key={label} className="border border-line rounded-lg p-4">
                             <div className="flex justify-between">
@@ -184,7 +192,10 @@ export function CampaignReview({ onBack }) {
                             <dl className="grid sm:grid-cols-2 gap-3 text-sm mt-3">
                                 {Object.entries(payload)
                                     .filter(
-                                        ([key]) => !['name', 'status', 'targeting'].includes(key),
+                                        ([key]) =>
+                                            !['name', 'status', 'targeting', 'local_id'].includes(
+                                                key,
+                                            ),
                                     )
                                     .map(([key, value]) => (
                                         <div key={key}>
@@ -221,6 +232,49 @@ export function CampaignReview({ onBack }) {
                             )}
                         </section>
                     ))}
+                    {review.adsets?.length > 1 && (
+                        <section className="border border-line rounded-lg p-4 space-y-4">
+                            <div className="flex justify-between items-center">
+                                <h3 className="font-semibold">
+                                    Ad sets ({review.adsets.length})
+                                </h3>
+                                <span className="text-xs px-2 py-1 bg-brand-soft rounded">
+                                    PAUSED
+                                </span>
+                            </div>
+                            <div className="grid sm:grid-cols-2 gap-3">
+                                {review.adsets.map((item) => {
+                                    const count = review.ads.filter(
+                                        (ad) => ad.adset_local_id === item.local_id,
+                                    ).length;
+                                    return (
+                                        <div
+                                            key={item.local_id || item.name}
+                                            className="border border-line rounded-lg p-3 bg-subtle text-sm"
+                                        >
+                                            <p className="font-semibold">{item.name}</p>
+                                            <p className="text-xs text-muted mt-1">
+                                                {count} ad{count === 1 ? '' : 's'}
+                                                {item.daily_budget != null
+                                                    ? ` · ${minorToMoney(item.daily_budget)} ${review.account.currency}/day`
+                                                    : ''}
+                                            </p>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            {review.adsets[0]?.targeting && (
+                                <details className="border-t border-line pt-3">
+                                    <summary className="text-sm cursor-pointer text-secondary">
+                                        Shared targeting, schedule, and placements
+                                    </summary>
+                                    <pre className="text-xs bg-subtle p-3 rounded mt-2 whitespace-pre-wrap break-words">
+                                        {JSON.stringify(review.adsets[0].targeting, null, 2)}
+                                    </pre>
+                                </details>
+                            )}
+                        </section>
+                    )}
                     <section>
                         <h3 className="font-semibold mb-3">{review.ads.length} ads · PAUSED</h3>
                         <div className="space-y-3">
@@ -235,9 +289,12 @@ export function CampaignReview({ onBack }) {
                                         {Object.entries(ad)
                                             .filter(
                                                 ([key]) =>
-                                                    !['name', 'headline', 'primary_text'].includes(
-                                                        key,
-                                                    ),
+                                                    ![
+                                                        'name',
+                                                        'headline',
+                                                        'primary_text',
+                                                        'adset_local_id',
+                                                    ].includes(key),
                                             )
                                             .map(([key, value]) => (
                                                 <div key={key}>
@@ -285,7 +342,9 @@ export function CampaignReview({ onBack }) {
                 >
                     {publishing
                         ? 'Queueing paused ads…'
-                        : `Queue ${state.adsData.length} paused ads on Facebook`}
+                        : review?.adsets?.length > 1
+                          ? `Queue ${state.adsData.length} paused ads across ${review.adsets.length} ad sets`
+                          : `Queue ${state.adsData.length} paused ads on Facebook`}
                 </button>
             </div>
         </div>

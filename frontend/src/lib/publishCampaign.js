@@ -6,6 +6,7 @@ import {
     facebookRequest,
 } from './facebookApi';
 import { validateLeadRouterSelection } from './leadrouter';
+import { isMultiGroupMode, resolveAdGroups } from './campaignWizard';
 
 const activeAccounts = new Set();
 
@@ -38,9 +39,16 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
         await validateLeadRouterSelection(nativeApi, state.leadRouter);
     }
     const accountId = state.selectedAdAccount.id;
+    const multiGroup = isMultiGroupMode(state.creativeData, state.adsetData);
+    const resolvedGroups = multiGroup ? resolveAdGroups(state) : [];
+    const groupsById = new Map(resolvedGroups.map((group) => [group.id, group]));
     const progress = structuredClone(state.publishProgress || { ads: {} });
     progress.campaignLocalId ||= state.campaignData.id || crypto.randomUUID();
-    progress.adsetLocalId ||= state.adsetData.id || crypto.randomUUID();
+    if (!multiGroup) {
+        progress.adsetLocalId ||= state.adsetData.id || crypto.randomUUID();
+    } else {
+        progress.adsets ||= {};
+    }
     const campaign = {
         ...state.campaignData,
         id: progress.campaignLocalId,
@@ -55,12 +63,21 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
         throw new Error(
             'A previous Facebook request has an unknown outcome. Check the recorded operation in Ads Manager before starting another publication.',
         );
+    const findMediaForAd = (ad) => {
+        if (multiGroup) {
+            const group = groupsById.get(ad.adGroupId);
+            return group?.creatives?.find((creative) => creative.id === ad.creativeId);
+        }
+        return state.creativeData.creatives.find((creative) => creative.id === ad.creativeId);
+    };
     const preparedCreatives = new Map();
     for (const ad of state.adsData) {
         const item = progress.ads[ad.id] || {};
         if (item.saved || item.jobId || item.adId || item.submission) continue;
+        if (multiGroup && !groupsById.has(ad.adGroupId))
+            throw new Error('Each ad must belong to a valid ad group before publishing.');
         if (preparedCreatives.has(ad.creativeId)) continue;
-        const media = state.creativeData.creatives.find(creative => creative.id === ad.creativeId);
+        const media = findMediaForAd(ad);
         if (!media) throw new Error('Select creative for every ad before publishing.');
         onStatus('Checking creative metadata…');
         preparedCreatives.set(ad.creativeId, await readyCreative(media));
@@ -123,57 +140,125 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
             await checkpoint();
         }
     }
-    if (!progress.adsetId) {
-        if (adset.isExisting) progress.adsetId = adset.fbAdsetId;
-        else
-            await remote(
-                'Create ad set',
-                () =>
-                    createFacebookAdSet(
-                        {
-                            ...adset,
-                            objective: campaign.objective,
-                            ...(campaign.budgetType === 'CBO'
-                                ? {
-                                      bidStrategy: campaign.bidStrategy,
-                                      bidAmount: campaign.bidAmount,
-                                  }
-                                : {}),
-                        },
-                        progress.campaignId,
-                        accountId,
-                        campaign.budgetType,
-                    ),
-                (id) => {
-                    progress.adsetId = id;
-                },
-            );
-    }
-    if (!progress.adsetSaved) {
-        onStatus('Saving ad set record…');
-        await facebookRequest('/adsets/save', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                ...adset,
-                campaignId: campaign.id,
-                fbAdsetId: progress.adsetId,
-            }),
-        });
-        progress.adsetSaved = true;
-        await checkpoint();
+    if (multiGroup) {
+        const activeGroupIds = new Set(state.adsData.map((ad) => ad.adGroupId));
+        const activeGroups = resolvedGroups.filter((group) => activeGroupIds.has(group.id));
+        const adsetIds = [];
+        for (const [groupIndex, group] of activeGroups.entries()) {
+            const adsetProgress = (progress.adsets[group.id] ||= {
+                localId: group.id,
+                name: group.name,
+            });
+            const groupAdset = {
+                ...state.adsetData,
+                id: group.id,
+                name: group.name,
+                dailyBudget: group.dailyBudget || state.adsetData.dailyBudget,
+                isExisting: false,
+                fbAdsetId: null,
+                status: 'PAUSED',
+            };
+            if (!adsetProgress.adsetId) {
+                await remote(
+                    `Create ad set ${groupIndex + 1} of ${activeGroups.length}: ${group.name}`,
+                    () =>
+                        createFacebookAdSet(
+                            {
+                                ...groupAdset,
+                                objective: campaign.objective,
+                                ...(campaign.budgetType === 'CBO'
+                                    ? {
+                                          bidStrategy: campaign.bidStrategy,
+                                          bidAmount: campaign.bidAmount,
+                                      }
+                                    : {}),
+                            },
+                            progress.campaignId,
+                            accountId,
+                            campaign.budgetType,
+                        ),
+                    (id) => {
+                        adsetProgress.adsetId = id;
+                    },
+                );
+            }
+            if (!adsetProgress.adsetSaved) {
+                onStatus(`Saving ad set ${groupIndex + 1} of ${activeGroups.length}…`);
+                await facebookRequest('/adsets/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ...groupAdset,
+                        campaignId: campaign.id,
+                        fbAdsetId: adsetProgress.adsetId,
+                    }),
+                });
+                adsetProgress.adsetSaved = true;
+                await checkpoint();
+            }
+            adsetIds.push(adsetProgress.adsetId);
+        }
+        progress.adsetIds = adsetIds;
+        progress.adsetId = adsetIds[0] || null;
+    } else {
+        if (!progress.adsetId) {
+            if (adset.isExisting) progress.adsetId = adset.fbAdsetId;
+            else
+                await remote(
+                    'Create ad set',
+                    () =>
+                        createFacebookAdSet(
+                            {
+                                ...adset,
+                                objective: campaign.objective,
+                                ...(campaign.budgetType === 'CBO'
+                                    ? {
+                                          bidStrategy: campaign.bidStrategy,
+                                          bidAmount: campaign.bidAmount,
+                                      }
+                                    : {}),
+                            },
+                            progress.campaignId,
+                            accountId,
+                            campaign.budgetType,
+                        ),
+                    (id) => {
+                        progress.adsetId = id;
+                    },
+                );
+        }
+        if (!progress.adsetSaved) {
+            onStatus('Saving ad set record…');
+            await facebookRequest('/adsets/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ...adset,
+                    campaignId: campaign.id,
+                    fbAdsetId: progress.adsetId,
+                }),
+            });
+            progress.adsetSaved = true;
+            await checkpoint();
+        }
     }
     for (const [index, ad] of state.adsData.entries()) {
         const item = (progress.ads[ad.id] ||= {});
-        const media = preparedCreatives.get(ad.creativeId) || state.creativeData.creatives.find(
-            (creative) => creative.id === ad.creativeId,
-        );
+        const group = multiGroup ? groupsById.get(ad.adGroupId) : null;
+        const localAdsetId = multiGroup ? group.id : adset.id;
+        const media = preparedCreatives.get(ad.creativeId) || findMediaForAd(ad);
         const isVideo = media.mediaType === 'video';
+        const bodiesSource = multiGroup ? group.bodies : state.creativeData.bodies;
+        const headlinesSource = multiGroup ? group.headlines : state.creativeData.headlines;
+        const descriptionValue = multiGroup
+            ? group.description || ''
+            : state.creativeData.description || '';
         const creative = {
             ...state.creativeData,
             creativeName: ad.name,
-            bodies: [state.creativeData.bodies[ad.bodyIndex]],
-            headlines: [state.creativeData.headlines[ad.headlineIndex]],
+            bodies: [bodiesSource[ad.bodyIndex]],
+            headlines: [headlinesSource[ad.headlineIndex]],
+            description: descriptionValue,
         };
         if (item.saved || item.jobId) continue;
         if (item.adId) {
@@ -182,7 +267,7 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     id: ad.id,
-                    adsetId: adset.id,
+                    adsetId: localAdsetId,
                     name: ad.name,
                     creativeName: creative.creativeName,
                     mediaType: isVideo ? 'video' : 'image',
@@ -211,7 +296,7 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
                 request_key: ad.id,
                 account_id: accountId,
                 name: ad.name,
-                local_adset_id: adset.id,
+                local_adset_id: localAdsetId,
                 page_id: creative.pageId,
                 media_url: mediaUrl,
                 media_type: isVideo ? 'video' : 'image',

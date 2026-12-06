@@ -1,5 +1,5 @@
 import { deliveryRequest, DELIVERY_POLL_MS } from './delivery';
-import { MEDIA_EXTENSIONS } from './campaignWizard';
+import { MEDIA_EXTENSIONS, buildAdSetsPayload } from './campaignWizard';
 // Facebook Marketing API Integration Service
 // Now proxies through our backend with authentication
 
@@ -582,4 +582,37 @@ export async function facebookRequest(path, options = {}) {
 }
 export const getCustomAudiences = account => facebookRequest(`/custom-audiences?ad_account_id=${encodeURIComponent(account)}`);
 export const getInstagramAccounts = account => facebookRequest(`/instagram-accounts?ad_account_id=${encodeURIComponent(account)}`);
-export const preflightCampaign = state => facebookRequest('/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ad_account_id: state.selectedAdAccount.id, campaignData: state.campaignData, adsetData: state.adsetData, creativeData: { ...state.creativeData, creatives: state.creativeData.creatives.map(media => { const { file: _file, previewUrl: _preview, ...creative } = media; return creative; }) }, adsData: state.adsData }) });
+const stripDraftMedia = (media) => {
+    const { file: _file, previewUrl: _preview, ...creative } = media;
+    return creative;
+};
+
+export const preflightCampaign = (state) => {
+    const adsetsData = buildAdSetsPayload(state);
+    const creativeData = {
+        ...state.creativeData,
+        creatives: (state.creativeData.creatives || []).map(stripDraftMedia),
+        ...(Array.isArray(state.creativeData.adGroups)
+            ? {
+                  adGroups: state.creativeData.adGroups.map((group) => ({
+                      ...group,
+                      ...(Array.isArray(group.creatives)
+                          ? { creatives: group.creatives.map(stripDraftMedia) }
+                          : {}),
+                  })),
+              }
+            : {}),
+    };
+    return facebookRequest('/preflight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            ad_account_id: state.selectedAdAccount.id,
+            campaignData: state.campaignData,
+            adsetData: state.adsetData,
+            ...(adsetsData ? { adsetsData } : {}),
+            creativeData,
+            adsData: state.adsData,
+        }),
+    });
+};

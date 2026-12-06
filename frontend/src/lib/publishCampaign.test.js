@@ -3,7 +3,7 @@ vi.mock('./creatives', () => ({ readyCreative: vi.fn() }));
 import { beforeEach, expect, it, vi } from 'vitest';
 import { publishCampaign } from './publishCampaign';
 import { deliveryRequest, prepareQueueMedia } from './delivery';
-import { createFacebookAd, createFacebookCreative, facebookRequest } from './facebookApi';
+import { createFacebookAd, createFacebookAdSet, createFacebookCampaign, createFacebookCreative, facebookRequest } from './facebookApi';
 vi.mock('./delivery', () => ({ deliveryRequest: vi.fn(), prepareQueueMedia: vi.fn() }));
 vi.mock('./facebookApi', () => ({ createFacebookCampaign: vi.fn(), createFacebookAdSet: vi.fn(), createFacebookAd: vi.fn(), createFacebookCreative: vi.fn(), uploadImageToFacebook: vi.fn(), uploadVideoToFacebook: vi.fn(), facebookRequest: vi.fn() }));
 const draft = () => ({
@@ -46,4 +46,80 @@ it('resumes an already queued checkpoint without reanalyzing the asset', async (
  const state = draft(); state.publishProgress.ads['test-ad'] = {jobId:'test-job'};
  await publishCampaign(state, vi.fn(), vi.fn());
  expect(readyCreative).not.toHaveBeenCalled(); expect(deliveryRequest).not.toHaveBeenCalled();
+});
+
+it('creates multiple ad sets and queues ads with each group copy and budget override', async () => {
+ createFacebookCampaign.mockResolvedValueOnce('fb-camp-1');
+ createFacebookAdSet.mockResolvedValueOnce('fb-adset-1').mockResolvedValueOnce('fb-adset-2');
+ facebookRequest.mockResolvedValue({ ok: true });
+ const state = {
+  selectedAdAccount: { id: 'act_123' },
+  campaignData: { id: 'camp-1', name: 'Multi Campaign', objective: 'OUTCOME_SALES', budgetType: 'ABO', isExisting: false },
+  adsetData: { id: 'base-adset', name: 'Base', dailyBudget: '50', isExisting: false },
+  creativeData: {
+   groupMode: 'manual',
+   pageId: '123',
+   instagramId: '456',
+   websiteUrl: 'https://example.com/',
+   urlParameters: 'utm_source=test',
+   cta: 'LEARN_MORE',
+   adGroups: [
+    {
+     id: 'group-1',
+     name: 'Group One',
+     dailyBudget: '',
+     creatives: [{ id: 'c1', imageUrl: 'https://example.com/1.png', mediaType: 'image' }],
+     bodies: ['Body One'],
+     headlines: ['Headline One'],
+     description: 'Desc One',
+    },
+    {
+     id: 'group-2',
+     name: 'Group Two',
+     dailyBudget: '75',
+     creatives: [{ id: 'c2', imageUrl: 'https://example.com/2.png', mediaType: 'image' }],
+     bodies: ['Body Two'],
+     headlines: ['Headline Two'],
+     description: 'Desc Two',
+    },
+    {
+     id: 'group-empty',
+     name: 'Removed Group',
+     dailyBudget: '',
+     creatives: [],
+     bodies: ['Unused'],
+     headlines: ['Unused'],
+     description: '',
+    },
+   ],
+  },
+  adsData: [
+   { id: 'ad-1', adGroupId: 'group-1', creativeId: 'c1', bodyIndex: 0, headlineIndex: 0, name: 'Ad 1' },
+   { id: 'ad-2', adGroupId: 'group-2', creativeId: 'c2', bodyIndex: 0, headlineIndex: 0, name: 'Ad 2' },
+  ],
+  publishProgress: null,
+ };
+ const checkpoints = [];
+ const progress = await publishCampaign(state, (p) => checkpoints.push(p), vi.fn());
+ expect(createFacebookCampaign).toHaveBeenCalledTimes(1);
+ expect(createFacebookAdSet).toHaveBeenCalledTimes(2);
+ expect(createFacebookAdSet.mock.calls[0][0]).toMatchObject({ id: 'group-1', name: 'Group One', dailyBudget: '50' });
+ expect(createFacebookAdSet.mock.calls[1][0]).toMatchObject({ id: 'group-2', name: 'Group Two', dailyBudget: '75' });
+ expect(deliveryRequest).toHaveBeenCalledTimes(2);
+ expect(deliveryRequest.mock.calls[0][1].body).toMatchObject({
+  request_key: 'ad-1',
+  local_adset_id: 'group-1',
+  headline: 'Headline One',
+  primary_text: 'Body One',
+  description: 'Desc One',
+ });
+ expect(deliveryRequest.mock.calls[1][1].body).toMatchObject({
+  request_key: 'ad-2',
+  local_adset_id: 'group-2',
+  headline: 'Headline Two',
+  primary_text: 'Body Two',
+  description: 'Desc Two',
+ });
+ expect(progress.adsetIds).toEqual(['fb-adset-1', 'fb-adset-2']);
+ expect(progress.complete).toBe(true);
 });
