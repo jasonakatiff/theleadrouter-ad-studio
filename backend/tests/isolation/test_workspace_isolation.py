@@ -122,6 +122,7 @@ def test_cross_workspace_http_and_postgres_rls_isolation():
             db.close()
 
     checks_executed = 0
+    brand_id = prof_id = vert_id = None
     app.dependency_overrides[get_db] = override_get_db
     try:
         with TestClient(app) as client:
@@ -140,7 +141,7 @@ def test_cross_workspace_http_and_postgres_rls_isolation():
             # 1. Spoofing another workspace's X-Workspace-ID must fail closed with 404
             for spoof_path in (
                 "/api/v1/brands/",
-                "/api/v1/products/",
+                "/api/v1/products",
                 "/api/v1/profiles/",
                 "/api/v1/research/verticals",
                 "/api/v1/plugins",
@@ -181,21 +182,34 @@ def test_cross_workspace_http_and_postgres_rls_isolation():
                 assert all(b["id"] != brand_id for b in items)
                 checks_executed += 1
 
-                assert client.get(f"/api/v1/brands/{brand_id}", headers=caller_headers).status_code == 404
+                assert client.get(f"/api/v1/products/{prod_id}", headers=caller_headers).status_code == 404
+                assert (
+                    client.put(
+                        f"/api/v1/brands/{brand_id}",
+                        headers=caller_headers,
+                        json={
+                            "name": "test-hijacked",
+                            "colors": {"primary": "#000000", "secondary": "#000000", "highlight": "#000000"},
+                        },
+                    ).status_code
+                    == 404
+                )
                 assert client.delete(f"/api/v1/brands/{brand_id}", headers=caller_headers).status_code == 404
                 assert client.delete(f"/api/v1/products/{prod_id}", headers=caller_headers).status_code == 404
                 assert client.delete(f"/api/v1/profiles/{prof_id}", headers=caller_headers).status_code == 404
-                checks_executed += 4
+                checks_executed += 5
 
-            # Verify Alpha still owns its brand intact
-            assert client.get(f"/api/v1/brands/{brand_id}", headers=alpha_headers).status_code == 200
-            checks_executed += 1
+            # Verify Alpha still owns its brand and product intact
+            alpha_brands = client.get("/api/v1/brands/", headers=alpha_headers).json()
+            assert any(b["id"] == brand_id and b["name"] == f"test-brand-{run_tag}" for b in alpha_brands)
+            assert client.get(f"/api/v1/products/{prod_id}", headers=alpha_headers).status_code == 200
+            checks_executed += 2
 
             # 3. Research isolation: Vertical & Keyword Blacklist
             vert = client.post(
                 "/api/v1/research/verticals",
                 headers=alpha_headers,
-                json={"name": f"test-vertical-{run_tag}", "description": "Scoped vertical"},
+                params={"name": f"test-vertical-{run_tag}", "description": "Scoped vertical"},
             )
             assert vert.status_code in {200, 201}, vert.text
             vert_id = vert.json()["id"]
@@ -224,9 +238,12 @@ def test_cross_workspace_http_and_postgres_rls_isolation():
     finally:
         app.dependency_overrides.pop(get_db, None)
         with engine.begin() as cleanup:
-            cleanup.execute(text("DELETE FROM brands WHERE id = :id"), {"id": brand_id})
-            cleanup.execute(text("DELETE FROM customer_profiles WHERE id = :id"), {"id": prof_id})
-            cleanup.execute(text("DELETE FROM verticals WHERE id = :id"), {"id": vert_id})
+            if brand_id:
+                cleanup.execute(text("DELETE FROM brands WHERE id = :id"), {"id": brand_id})
+            if prof_id:
+                cleanup.execute(text("DELETE FROM customer_profiles WHERE id = :id"), {"id": prof_id})
+            if vert_id:
+                cleanup.execute(text("DELETE FROM verticals WHERE id = :id"), {"id": vert_id})
             cleanup.execute(text("DELETE FROM workspaces WHERE id IN (:a, :b)"), {"a": ws_alpha, "b": ws_beta})
             cleanup.execute(text("DELETE FROM users WHERE email IN (:ea, :eb)"), {"ea": email_alpha, "eb": email_beta})
         engine.dispose()
