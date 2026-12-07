@@ -158,6 +158,7 @@ def analytics_rls_env():
             "facebook_campaigns",
         ):
             conn.execute(text(f'DELETE FROM "{table}" WHERE workspace_id IN (:a, :b)'), {"a": ws_alpha, "b": ws_beta})
+        conn.execute(text("DELETE FROM analytics_settings WHERE key = 'google'"))
         conn.execute(text("DELETE FROM workspace_memberships WHERE workspace_id IN (:a, :b)"), {"a": ws_alpha, "b": ws_beta})
         conn.execute(text("DELETE FROM workspaces WHERE id IN (:a, :b)"), {"a": ws_alpha, "b": ws_beta})
         conn.execute(text("DELETE FROM refresh_tokens WHERE user_id = :uid"), {"uid": user_id})
