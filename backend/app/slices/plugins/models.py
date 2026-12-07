@@ -53,7 +53,9 @@ class PluginInstallation(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     archived_at = Column(DateTime(timezone=True), nullable=True)
-    __table_args__ = (UniqueConstraint("user_id", "slug", "version", name="uq_plugin_release"),)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", "slug", "version", name="uq_plugin_release"),
+    )
 
 
 class PluginRun(Base):

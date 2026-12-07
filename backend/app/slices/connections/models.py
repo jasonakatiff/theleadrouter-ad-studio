@@ -39,13 +39,16 @@ class LeadRouterConnection(Base):
     workspace_id = Column(String(64), nullable=False, default="default", server_default="default", index=True)
 
     id = Column(String, primary_key=True, default=generate_uuid)
-    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     account_type = Column(String, nullable=False)
     account_name = Column(String, nullable=False)
     partner_id = Column(String, nullable=True)
     encrypted_api_key = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    __table_args__ = (CheckConstraint("account_type IN ('partner', 'organization')", name="ck_leadrouter_account_type"),)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", name="uq_leadrouter_connections_workspace_user"),
+        CheckConstraint("account_type IN ('partner', 'organization')", name="ck_leadrouter_account_type"),
+    )
 
 
 class LeadRouterDefault(Base):

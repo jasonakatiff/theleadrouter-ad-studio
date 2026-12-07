@@ -247,3 +247,146 @@ def test_cross_workspace_http_and_postgres_rls_isolation():
             cleanup.execute(text("DELETE FROM workspaces WHERE id IN (:a, :b)"), {"a": ws_alpha, "b": ws_beta})
             cleanup.execute(text("DELETE FROM users WHERE email IN (:ea, :eb)"), {"ea": email_alpha, "eb": email_beta})
         engine.dispose()
+
+
+def test_same_natural_keys_succeed_across_workspaces_without_collision():
+    from sqlalchemy.exc import IntegrityError
+    from app.slices.connections import LeadRouterConnection
+    from app.slices.delivery import DeliveryJob, DeliverySync, ManagedAd
+    from app.slices.plugins import PluginInstallation
+    from app.slices.research import (
+        FacebookPage,
+        KeywordBlacklist,
+        PageBlacklist,
+        ScrapedAd,
+        Vertical,
+    )
+
+    url = _require_isolated_db_url()
+    engine = create_engine(url)
+    SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    with engine.begin() as conn:
+        Base.metadata.create_all(bind=conn)
+        ensure_rls_foundation(conn)
+
+    tag = uuid4().hex[:8]
+    ws_a = f"test-ws-uq-a-{tag}"
+    ws_b = f"test-ws-uq-b-{tag}"
+    user_id = f"test-user-uq-{tag}"
+    user_email = f"test-uq-{tag}@example.com"
+
+    with SessionFactory() as setup_db:
+        setup_db.add_all(
+            [
+                User(
+                    id=user_id,
+                    email=user_email,
+                    name="test-SharedMember",
+                    hashed_password=get_password_hash("test-IsoPassword-123!"),
+                    is_active=True,
+                ),
+                Workspace(id=ws_a, name=f"test-UQ-A-{tag}", is_active=True),
+                Workspace(id=ws_b, name=f"test-UQ-B-{tag}", is_active=True),
+            ]
+        )
+        setup_db.flush()
+        setup_db.add_all(
+            [
+                WorkspaceMembership(workspace_id=ws_a, user_id=user_id, role="admin", is_active=True),
+                WorkspaceMembership(workspace_id=ws_b, user_id=user_id, role="admin", is_active=True),
+            ]
+        )
+        setup_db.commit()
+
+    try:
+        for ws_id in (ws_a, ws_b):
+            with SessionFactory() as db:
+                activate_workspace_rls(db, ws_id)
+                vert = Vertical(workspace_id=ws_id, name=f"test-shared-vert-{tag}")
+                page = FacebookPage(workspace_id=ws_id, page_name=f"test-shared-page-{tag}")
+                pbl = PageBlacklist(workspace_id=ws_id, page_name=f"test-shared-pbl-{tag}")
+                kbl = KeywordBlacklist(workspace_id=ws_id, keyword=f"test-shared-kw-{tag}")
+                ad = ScrapedAd(
+                    workspace_id=ws_id,
+                    external_id=f"test-ext-{tag}",
+                    content_hash=f"test-hash-{tag}",
+                    ad_link="https://www.facebook.com/ads/library/?id=1",
+                )
+                lr = LeadRouterConnection(
+                    workspace_id=ws_id,
+                    user_id=user_id,
+                    account_type="partner",
+                    account_name="test-LR",
+                    encrypted_api_key="test-enc-key",
+                )
+                plugin = PluginInstallation(
+                    workspace_id=ws_id,
+                    user_id=user_id,
+                    slug="test-plugin-slug",
+                    version="1.0.0",
+                    document={},
+                    package_digest="test-digest",
+                    configuration={},
+                )
+                job = DeliveryJob(
+                    workspace_id=ws_id,
+                    owner_id=user_id,
+                    request_key=f"test-req-{tag}",
+                    request_hash="test-hash",
+                    account_id="act_123",
+                    kind="launch",
+                    name="test-job",
+                    payload={},
+                    results={},
+                    stage="ad",
+                )
+                db.add_all([vert, page, pbl, kbl, ad, lr, plugin, job])
+                db.flush()
+                mad = ManagedAd(
+                    workspace_id=ws_id,
+                    job_id=job.id,
+                    owner_id=user_id,
+                    account_id="act_123",
+                    fb_ad_id=f"test-fb-ad-{tag}",
+                    fb_adset_id="test-adset",
+                    fb_creative_id="test-creative",
+                    name="test-managed",
+                )
+                dsync = DeliverySync(
+                    workspace_id=ws_id,
+                    owner_id=user_id,
+                    account_id="act_123",
+                    kind="status",
+                )
+                db.add_all([mad, dsync])
+                db.commit()
+
+        # Duplicate within the SAME workspace must still be rejected by composite UNIQUE
+        with SessionFactory() as db_dup:
+            activate_workspace_rls(db_dup, ws_a)
+            db_dup.add(Vertical(workspace_id=ws_a, name=f"test-shared-vert-{tag}"))
+            with pytest.raises(IntegrityError):
+                db_dup.flush()
+            db_dup.rollback()
+    finally:
+        with engine.begin() as cleanup:
+            for tbl in (
+                "delivery_syncs",
+                "managed_ads",
+                "delivery_jobs",
+                "plugin_installations",
+                "leadrouter_connections",
+                "scraped_ads",
+                "keyword_blacklist",
+                "page_blacklist",
+                "facebook_pages",
+                "verticals",
+            ):
+                cleanup.execute(
+                    text(f'DELETE FROM "{tbl}" WHERE workspace_id IN (:a, :b)'),
+                    {"a": ws_a, "b": ws_b},
+                )
+            cleanup.execute(text("DELETE FROM workspaces WHERE id IN (:a, :b)"), {"a": ws_a, "b": ws_b})
+            cleanup.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
+        engine.dispose()

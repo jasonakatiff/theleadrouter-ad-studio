@@ -39,10 +39,13 @@ class Vertical(Base):
     workspace_id = Column(String(64), nullable=False, default="default", server_default="default", index=True)
 
     id = Column(String, primary_key=True, default=generate_uuid)
-    name = Column(String, nullable=False, unique=True, index=True)  # e.g., "Legal", "Fitness", "E-commerce"
+    name = Column(String, nullable=False, index=True)  # e.g., "Legal", "Fitness", "E-commerce"
     description = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_verticals_workspace_name"),
+    )
 
     saved_searches = relationship("SavedSearch", back_populates="vertical")
 
@@ -52,13 +55,16 @@ class FacebookPage(Base):
     workspace_id = Column(String(64), nullable=False, default="default", server_default="default", index=True)
 
     id = Column(String, primary_key=True, default=generate_uuid)
-    page_name = Column(String, nullable=False, unique=True, index=True)
+    page_name = Column(String, nullable=False, index=True)
     page_url = Column(String, nullable=True)
     vertical_id = Column(String, ForeignKey('verticals.id', ondelete='SET NULL'), nullable=True)
     total_ads = Column(Integer, default=0)  # Cached count of ads from this page
     first_seen = Column(DateTime(timezone=True), server_default=func.now())
     last_seen = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "page_name", name="uq_facebook_pages_workspace_page_name"),
+    )
 
     vertical = relationship("Vertical")
     ads = relationship("ScrapedAd", back_populates="facebook_page")
@@ -106,9 +112,12 @@ class PageBlacklist(Base):
     workspace_id = Column(String(64), nullable=False, default="default", server_default="default", index=True)
 
     id = Column(String, primary_key=True, default=generate_uuid)
-    page_name = Column(String, nullable=False, unique=True, index=True)  # Facebook page name
+    page_name = Column(String, nullable=False, index=True)  # Facebook page name
     reason = Column(String, nullable=True)  # Optional reason for blacklisting
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "page_name", name="uq_page_blacklist_workspace_page_name"),
+    )
 
 
 class KeywordBlacklist(Base):
@@ -116,9 +125,12 @@ class KeywordBlacklist(Base):
     workspace_id = Column(String(64), nullable=False, default="default", server_default="default", index=True)
 
     id = Column(String, primary_key=True, default=generate_uuid)
-    keyword = Column(String, nullable=False, unique=True, index=True)  # Keyword to filter
+    keyword = Column(String, nullable=False, index=True)  # Keyword to filter
     reason = Column(String, nullable=True)  # Optional reason for blacklisting
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "keyword", name="uq_keyword_blacklist_workspace_keyword"),
+    )
 
 
 class SearchLog(Base):
@@ -161,8 +173,8 @@ class ScrapedAd(Base):
     ad_copy = Column(Text, nullable=True)  # Ad body text
     cta_text = Column(String, nullable=True)
     platform = Column(String, default='facebook')
-    external_id = Column(String, nullable=True, unique=True, index=True)  # ID from platform
-    content_hash = Column(String, nullable=True, unique=True, index=True)  # Hash of ad content for deduplication
+    external_id = Column(String, nullable=True, index=True)  # ID from platform
+    content_hash = Column(String, nullable=True, index=True)  # Hash of ad content for deduplication
     ad_link = Column(String, nullable=False)  # Link to original ad on FB Ads Library
     platforms = Column(JSON, nullable=True)  # ['facebook', 'instagram'] etc
     start_date = Column(String, nullable=True)  # When ad started running
@@ -173,6 +185,10 @@ class ScrapedAd(Base):
     search_id = Column(String, ForeignKey('saved_searches.id', ondelete='CASCADE'), nullable=True)  # Link to search
     facebook_page_id = Column(String, ForeignKey('facebook_pages.id', ondelete='SET NULL'), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "external_id", name="uq_scraped_ads_workspace_external_id"),
+        UniqueConstraint("workspace_id", "content_hash", name="uq_scraped_ads_workspace_content_hash"),
+    )
 
     saved_search = relationship("SavedSearch", back_populates="ads")
     facebook_page = relationship("FacebookPage", back_populates="ads")

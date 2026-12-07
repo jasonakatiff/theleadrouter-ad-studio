@@ -300,7 +300,7 @@ class DeliveryJob(Base):
     write_failures = Column(Integer, nullable=False, default=0, server_default="0")
     retry_started_at = Column(DateTime(timezone=True))
     __table_args__ = (
-        UniqueConstraint("owner_id", "request_key", name="uq_delivery_submission"),
+        UniqueConstraint("workspace_id", "owner_id", "request_key", name="uq_delivery_submission"),
         CheckConstraint(
             "status IN ('queued','working','succeeded','failed','needs_reconciliation','cancelled')",
             name="ck_delivery_job_status",
@@ -334,7 +334,7 @@ class ManagedAd(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     __table_args__ = (
-        UniqueConstraint("account_id", "fb_ad_id", name="uq_managed_facebook_ad"),
+        UniqueConstraint("workspace_id", "account_id", "fb_ad_id", name="uq_managed_facebook_ad"),
     )
 
 
@@ -358,7 +358,7 @@ class DeliverySync(Base):
     error_message = Column(Text)
     report_state = Column(JSON)
     __table_args__ = (
-        UniqueConstraint("owner_id", "account_id", "kind", name="uq_delivery_sync"),
+        UniqueConstraint("workspace_id", "owner_id", "account_id", "kind", name="uq_delivery_sync"),
     )
 
 
