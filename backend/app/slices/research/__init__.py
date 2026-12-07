@@ -62,6 +62,7 @@ __all__ = [
     "generate_uuid",
     "new_id",
     "research_router",
+    "run_scheduled_searches",
 ]
 
 
@@ -70,4 +71,8 @@ def __getattr__(name: str) -> Any:
         from .router import router
 
         return router
+    if name == "run_scheduled_searches":
+        from .service import run_scheduled_searches
+
+        return run_scheduled_searches
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

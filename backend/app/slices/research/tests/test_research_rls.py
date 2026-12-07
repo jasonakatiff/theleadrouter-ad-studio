@@ -136,6 +136,7 @@ def research_rls_env():
         with TestClient(app) as test_client:
             yield {
                 "client": test_client,
+                "session_factory": SessionFactory,
                 "alpha_headers": {
                     "Authorization": f"Bearer {member_token}",
                     "X-Workspace-ID": ALPHA_WS,
@@ -386,3 +387,112 @@ def test_research_non_member_workspace_returns_404(research_rls_env):
             ).status_code
             == 404
         )
+
+
+def test_brand_scraper_and_scheduled_search_cron_preserve_workspace_id(
+    research_rls_env, monkeypatch
+):
+    import asyncio
+    from sqlalchemy import text
+    import run_scheduled_searches
+    from app.schemas.research import ScrapedAdCreate
+    from app.services.brand_scraper import BrandScraperService
+    from app.slices.rls import activate_workspace_rls
+
+    suffix = uuid4().hex[:8]
+    client: TestClient = research_rls_env["client"]
+    session_factory = research_rls_env["session_factory"]
+    alpha_headers = research_rls_env["alpha_headers"]
+    beta_headers = research_rls_env["beta_headers"]
+    default_headers = {"Authorization": alpha_headers["Authorization"]}
+
+    async def fake_fetch_page_ads(self, page_id, limit=500, brand_name=None, page_url=None):
+        return [
+            {
+                "id": f"test-bscrape-ad-{suffix}",
+                "page_name": f"test-AlphaPage-{suffix}",
+                "page_id": "123456",
+                "ad_creative_link_titles": ["test-Scrape Headline"],
+                "ad_creative_bodies": ["test-Scrape Body"],
+                "publisher_platforms": ["facebook"],
+                "ad_delivery_start_time": "2026-12-01",
+            }
+        ]
+
+    async def fake_search_ads(
+        self,
+        query: str,
+        limit: int = 10,
+        country: str = "US",
+        offset: int = 0,
+        exclude_ids=None,
+        negative_keywords=None,
+    ):
+        return [
+            ScrapedAdCreate(
+                brand_name=f"test-SchedPage-{suffix}",
+                headline=f"test-SchedHeadline-{suffix}",
+                ad_copy="test-Scheduled ad copy",
+                cta_text="Sign Up",
+                platform="facebook",
+                external_id=f"test-sched-ext-{suffix}",
+                ad_link=f"https://www.facebook.com/ads/library/?id=sched-{suffix}",
+                platforms=["facebook"],
+                start_date="2026-12-01",
+                media_type="image",
+            )
+        ]
+
+    monkeypatch.setattr(BrandScraperService, "_fetch_page_ads", fake_fetch_page_ads)
+    monkeypatch.setattr(FacebookAdsLibraryAPI, "search_ads", fake_search_ads)
+
+    with session_factory() as db:
+        activate_workspace_rls(db, ALPHA_WS)
+        scrape = BrandScrape(
+            workspace_id=ALPHA_WS,
+            brand_name=f"test-Brand-{suffix}",
+            page_id="123456",
+            page_url="https://www.facebook.com/ads/library/?view_all_page_id=123456",
+            status="pending",
+        )
+        sched = SavedSearch(
+            workspace_id=ALPHA_WS,
+            query=f"test-sched-query-{suffix}",
+            country="US",
+            search_type="scheduled_daily",
+            is_active=True,
+            last_run=None,
+        )
+        db.add_all([scrape, sched])
+        db.commit()
+        db.refresh(scrape)
+        scrape_id = scrape.id
+
+        asyncio.run(BrandScraperService(db).scrape_brand(scrape))
+
+    asyncio.run(run_scheduled_searches.run_all_workspace_scheduled_searches(session_factory))
+
+    detail = client.get(f"/api/v1/research/brand-scrapes/{scrape_id}", headers=alpha_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["total_ads"] == 1
+    assert len(detail.json()["ads"]) == 1
+
+    assert client.get(f"/api/v1/research/brand-scrapes/{scrape_id}", headers=beta_headers).status_code == 404
+    assert client.get(f"/api/v1/research/brand-scrapes/{scrape_id}", headers=default_headers).status_code == 404
+
+    with session_factory() as check_db:
+        default_scraped = check_db.execute(
+            text("SELECT count(*) FROM brand_scraped_ads WHERE workspace_id = 'default' AND external_id = :eid"),
+            {"eid": f"test-bscrape-ad-{suffix}"},
+        ).scalar_one()
+        default_sched = check_db.execute(
+            text("SELECT count(*) FROM scraped_ads WHERE workspace_id = 'default' AND external_id = :eid"),
+            {"eid": f"test-sched-ext-{suffix}"},
+        ).scalar_one()
+        alpha_sched = check_db.execute(
+            text("SELECT count(*) FROM scraped_ads WHERE workspace_id = :ws AND external_id = :eid"),
+            {"ws": ALPHA_WS, "eid": f"test-sched-ext-{suffix}"},
+        ).scalar_one()
+        assert default_scraped == 0
+        assert default_sched == 0
+        assert alpha_sched == 1
