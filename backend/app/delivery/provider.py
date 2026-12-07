@@ -62,7 +62,7 @@ class DeliveryProvider(FacebookService):
             db, owner_id, workspace_id=effective_ws
         )
         if (
-            (not token or not connection["connected"])
+            connection.get("state") == "disconnected"
             and effective_ws
             and effective_ws != "default"
         ):
@@ -70,8 +70,8 @@ class DeliveryProvider(FacebookService):
             prev_ws = (
                 db.info.get("_adstudio_rls_workspace_id") if hasattr(db, "info") else None
             )
-            activate_system_rls(db)
             try:
+                activate_system_rls(db)
                 connection, token = resolve_meta_connection(
                     db, owner_id, workspace_id="default"
                 )

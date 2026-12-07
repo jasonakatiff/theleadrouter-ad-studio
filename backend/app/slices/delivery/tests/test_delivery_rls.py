@@ -444,3 +444,92 @@ def test_delivery_workers_propagate_workspace_id_on_post_sync_and_failure(delive
             ).scalar_one()
             assert default_leaks == 0, f"{tbl} leaked {default_leaks} worker rows into default workspace"
             assert alpha_rows >= 1, f"{tbl} missing worker rows in {ws_alpha}"
+
+
+def test_delivery_workers_resolve_workspace_scoped_meta_credentials(
+    delivery_rls_env, monkeypatch
+):
+    from datetime import timedelta
+    from app.core.token_encryption import encrypt_token
+    from app.delivery.provider import DeliveryProvider
+    from app.delivery.queue import posting_tick
+    from app.models import MetaAdsConnection
+
+    client = delivery_rls_env["client"]
+    alpha_headers = delivery_rls_env["alpha_headers"]
+    ws_alpha = delivery_rls_env["ws_alpha"]
+    user_id = delivery_rls_env["user_id"]
+    suffix = delivery_rls_env["suffix"]
+    session_factory = delivery_rls_env["session_factory"]
+    engine = session_factory.kw["bind"]
+
+    # Insert default workspace connection FIRST so unscoped .first() would pick the wrong token
+    with session_factory() as db:
+        activate_workspace_rls(db, "default")
+        db.add(
+            MetaAdsConnection(
+                id=f"test-meta-def-{suffix}",
+                workspace_id="default",
+                user_id=user_id,
+                ad_account_id="act_111111",
+                account_name="test-default-meta",
+                encrypted_access_token=encrypt_token("test-default-wrong-token"),
+                is_active=True,
+            )
+        )
+        db.commit()
+
+    with session_factory() as db:
+        activate_workspace_rls(db, ws_alpha)
+        alpha_conn = MetaAdsConnection(
+            id=f"test-meta-alpha-{suffix}",
+            workspace_id=ws_alpha,
+            user_id=user_id,
+            ad_account_id="act_999999",
+            account_name="test-alpha-meta",
+            encrypted_access_token=encrypt_token("test-alpha-right-token"),
+            is_active=True,
+        )
+        db.add(alpha_conn)
+        db.commit()
+        alpha_conn_id = alpha_conn.id
+
+    seen_tokens: list[str] = []
+
+    def fake_create_ad(self, payload, account_id):
+        seen_tokens.append(self.access_token)
+        return {"id": "765432109"}
+
+    monkeypatch.setattr(DeliveryProvider, "create_ad", fake_create_ad)
+    monkeypatch.setattr(DeliveryProvider, "configure_budget", lambda *_a, **_kw: None)
+
+    try:
+        job_resp = client.post(
+            "/api/v1/facebook/ads?ad_account_id=act_999999",
+            headers={**alpha_headers, "Idempotency-Key": f"test-cred-ws-{suffix}"},
+            json={
+                "name": "test-alpha-cred-ad",
+                "adset_id": "333444",
+                "creative_id": "555666",
+                "status": "PAUSED",
+            },
+        )
+        assert job_resp.status_code == 202, job_resp.text
+        posting_tick(engine)
+        assert seen_tokens == ["test-alpha-right-token"]
+
+        # Expired connection in ws_alpha must NOT silently fall back to default workspace token
+        with session_factory() as db:
+            activate_workspace_rls(db, ws_alpha)
+            row = db.get(MetaAdsConnection, alpha_conn_id)
+            row.access_token_expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+            db.commit()
+
+            with pytest.raises(Exception, match="Reconnect"):
+                DeliveryProvider.for_user(db, user_id, workspace_id=ws_alpha)
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM meta_ads_connections WHERE id IN (:d, :a)"),
+                {"d": f"test-meta-def-{suffix}", "a": f"test-meta-alpha-{suffix}"},
+            )

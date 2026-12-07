@@ -450,7 +450,9 @@ def posting_tick(engine, provider_factory=None):
             provider = (
                 provider_factory()
                 if provider_factory
-                else DeliveryProvider.for_user(db, job.owner_id)
+                else DeliveryProvider.for_user(
+                    db, job.owner_id, workspace_id=require_workspace_id(job.workspace_id)
+                )
             )
             if hasattr(provider, "configure_budget"):
                 provider.configure_budget(engine, job.account_id, "interactive")

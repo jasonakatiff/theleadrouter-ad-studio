@@ -304,7 +304,11 @@ def sync_tick(engine, provider_factory=None):
                 provider = (
                     provider_factory()
                     if provider_factory
-                    else DeliveryProvider.for_user(db, sync.owner_id)
+                    else DeliveryProvider.for_user(
+                        db,
+                        sync.owner_id,
+                        workspace_id=require_workspace_id(sync.workspace_id),
+                    )
                 )
                 if hasattr(provider, "configure_budget"):
                     provider.configure_budget(engine, sync.account_id, "import")
