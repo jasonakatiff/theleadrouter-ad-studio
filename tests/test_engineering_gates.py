@@ -322,6 +322,11 @@ class Phase0EngineeringGatesTest(unittest.TestCase):
         self.assertEqual(compose_src.count("./packages/py:/opt/adstudio/py:ro"), 2)
         self.assertIn("/opt/adstudio/py", sitecustomize_src)
 
+        ci_src = (REPO_ROOT / ".github/workflows/test.yml").read_text()
+        self.assertIn("app/slices/", ci_src)
+        self.assertIn("../packages/py/", ci_src)
+        self.assertIn("npm run typecheck", ci_src)
+
     def test_live_repository_passes_all_engineering_gates(self):
         from scripts.gates import run_all
 

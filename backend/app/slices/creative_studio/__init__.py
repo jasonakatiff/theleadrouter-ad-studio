@@ -46,6 +46,7 @@ __all__ = [
     "fal_client",
     "generate_copy",
     "generate_uuid",
+    "generated_ads_module",
     "generated_ads_router",
     "get_asset",
     "get_fal_aspect_ratio",
@@ -111,6 +112,11 @@ def __getattr__(name: str) -> Any:
         from . import routes_creatives as mod
     elif name in _GENERATED_ROUTE_ATTRS:
         from . import routes_generated as mod
+    elif name == "generated_ads_module":
+        from . import routes_generated as mod
+
+        globals()[name] = mod
+        return mod
     elif name in _STUDIO_ROUTE_ATTRS:
         from . import routes_studio as mod
     else:

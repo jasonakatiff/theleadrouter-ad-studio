@@ -185,9 +185,12 @@ async def generate_image(
     current_user: User = Depends(require_permission("ads:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    db = ctx.db
-    ws_id = require_workspace_id(ctx.workspace_id)
-    key = require_provider_key("fal", db)
+    db = getattr(ctx, "db", None)
+    ws_id = require_workspace_id(getattr(ctx, "workspace_id", "default"))
+    req_key_fn = _shim(
+        "app.api.v1.generated_ads", "require_provider_key", require_provider_key
+    )
+    key = req_key_fn("fal", db)
     fal_mod = _shim("app.api.v1.generated_ads", "fal_client", fal_client)
     save_fn = _shim(
         "app.api.v1.generated_ads", "download_and_save_image", download_and_save_image

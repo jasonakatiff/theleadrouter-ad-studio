@@ -1,22 +1,31 @@
 # @moved-to backend/app/slices/delivery/routes_facebook.py
-"""Compatibility shim forwarding legacy Facebook routes to app.slices.delivery."""
+"""Compatibility shim forwarding legacy Facebook routes and attributes to app.slices.delivery."""
 
-from app.core.config import settings
-from app.slices.delivery import (
-    PROVIDER,
-    SelectMetaAccountRequest,
-    facebook_router as router,
-    get_facebook_service,
-    raise_if_budget_busy,
-)
-from app.telemetry.runtime import capture_exception
+import sys
+from types import ModuleType
 
-__all__ = [
-    "PROVIDER",
-    "SelectMetaAccountRequest",
-    "capture_exception",
-    "get_facebook_service",
-    "raise_if_budget_busy",
-    "router",
-    "settings",
-]
+import app.slices.delivery as _delivery_slice
+
+_target = _delivery_slice.facebook_module
+router = _target.facebook_router
+
+
+class _ShimModule(ModuleType):
+    def __getattr__(self, name: str):
+        return getattr(_target, name)
+
+    def __setattr__(self, name: str, value) -> None:
+        super().__setattr__(name, value)
+        if not name.startswith("__") and name != "router":
+            setattr(_target, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in self.__dict__:
+            super().__delattr__(name)
+        if hasattr(_target, name):
+            delattr(_target, name)
+
+
+_shim = _ShimModule(__name__, __doc__)
+_shim.__dict__.update(globals())
+sys.modules[__name__] = _shim

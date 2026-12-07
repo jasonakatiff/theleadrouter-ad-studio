@@ -26,7 +26,11 @@ from app.services.tiktok_ads_service import (
     get_valid_access_token as get_valid_tiktok_access_token,
 )
 from app.slices.catalog import Brand, Product
-from app.slices.connections import GoogleAdsConnection, TikTokAdsConnection
+from app.slices.connections import (
+    GoogleAdsConnection,
+    TikTokAdsConnection,
+    tiktok_ads_module,
+)
 from app.slices.creative_studio import GeneratedAd, WinningAd
 from app.slices.delivery import FacebookCampaign
 from app.slices.platform import ApiKey, User
@@ -163,7 +167,7 @@ async def _fetch_tiktok_rows(
     if connection is None:
         raise TikTokAdsApiError("No connected TikTok Ads advertiser.")
 
-    start, end = _preset_date_range(date_preset)
+    start, end = tiktok_ads_module._date_range(date_preset)
     token = await get_valid_tiktok_access_token(db, connection)
     campaigns = await get_tiktok_campaign_performance(
         token, connection.advertiser_id, start, end

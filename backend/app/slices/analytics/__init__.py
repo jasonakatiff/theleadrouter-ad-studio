@@ -39,6 +39,7 @@ __all__ = [
     "generate_uuid",
     "get_dashboard_stats",
     "new_id",
+    "overview_module",
     "overview_router",
     "pattern_options",
     "record_analytics_audit",
@@ -79,6 +80,11 @@ def __getattr__(name: str) -> Any:
         from . import routes_analytics as mod
     elif name in _OVERVIEW_ROUTE_ATTRS:
         from . import routes_overview as mod
+    elif name == "overview_module":
+        from . import routes_overview as mod
+
+        globals()[name] = mod
+        return mod
     else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     value = getattr(mod, name)
