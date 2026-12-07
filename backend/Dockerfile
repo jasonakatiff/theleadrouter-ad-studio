@@ -1,7 +1,7 @@
 # Use Python 3.11 slim image
 FROM python:3.11-slim-bookworm
 
-ENV PYTHONPATH=/app:/app/packages/py
+ENV PYTHONPATH=/app:/opt/adstudio/py
 
 # Set working directory
 WORKDIR /app
@@ -40,7 +40,7 @@ RUN pip install playwright && playwright install chromium
 
 # Copy application code
 COPY backend/ .
-COPY packages/py/ /app/packages/py/
+COPY packages/py/ /opt/adstudio/py/
 
 # Create uploads directory
 RUN mkdir -p uploads

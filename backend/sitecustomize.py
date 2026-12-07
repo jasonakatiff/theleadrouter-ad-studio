@@ -7,7 +7,7 @@ import sys
 def _bootstrap_package_paths() -> None:
     candidates = (
         Path(__file__).resolve().parents[1] / "packages/py",
-        Path("/app/packages/py"),
+        Path("/opt/adstudio/py"),
     )
     for candidate in candidates:
         resolved = str(candidate)

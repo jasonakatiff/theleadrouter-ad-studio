@@ -305,6 +305,23 @@ class Phase0EngineeringGatesTest(unittest.TestCase):
         ]
         self.assertNotIn("app.delivery.runtime", imported_modules)
 
+    def test_docker_and_compose_keep_python_packages_outside_backend_bind_mount(self):
+        compose_src = (REPO_ROOT / "docker-compose.yml").read_text()
+        backend_docker = (REPO_ROOT / "backend/Dockerfile").read_text()
+        worker_docker = (REPO_ROOT / "backend/Dockerfile.sync-worker").read_text()
+        sitecustomize_src = (REPO_ROOT / "backend/sitecustomize.py").read_text()
+
+        self.assertIn("COPY packages/py/ /opt/adstudio/py/", backend_docker)
+        self.assertIn("/opt/adstudio/py", backend_docker)
+        self.assertNotIn("COPY packages/py/ /app/packages/py/", backend_docker)
+
+        self.assertIn("COPY packages/py/ /opt/adstudio/py/", worker_docker)
+        self.assertIn("/opt/adstudio/py", worker_docker)
+        self.assertNotIn("COPY packages/py/ /app/packages/py/", worker_docker)
+
+        self.assertEqual(compose_src.count("./packages/py:/opt/adstudio/py:ro"), 2)
+        self.assertIn("/opt/adstudio/py", sitecustomize_src)
+
     def test_live_repository_passes_all_engineering_gates(self):
         from scripts.gates import run_all
 

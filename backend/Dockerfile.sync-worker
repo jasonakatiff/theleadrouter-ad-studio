@@ -1,11 +1,11 @@
 FROM python:3.11-slim-bookworm
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app:/app/packages/py
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app:/opt/adstudio/py
 WORKDIR /app
 
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY packages/py/ /app/packages/py/
+COPY packages/py/ /opt/adstudio/py/
 COPY backend/app/ ./app/
 
 CMD ["python", "-m", "app.sync_worker"]
