@@ -114,10 +114,15 @@ def _require_meta_configured() -> None:
 
 
 def get_facebook_service(
-    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+    ctx: Optional[WorkspaceContext] = Depends(get_workspace_context),
 ):
+    has_ctx = isinstance(ctx, WorkspaceContext)
+    resolved_db = ctx.db if has_ctx else db
+    resolved_user = ctx.user if has_ctx else current_user
     try:
-        return resolve_facebook_service(ctx.db, getattr(ctx.user, "id"))
+        return resolve_facebook_service(resolved_db, getattr(resolved_user, "id"))
     except FacebookConnectionError as exc:
         _capture(exc, "facebook.get_facebook_service")
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
