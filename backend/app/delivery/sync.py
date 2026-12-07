@@ -11,6 +11,7 @@ from app.delivery.provider import DeliveryProvider, ProviderError, decimal_value
 from app.delivery.budget import RequestDeferred
 from app.delivery.queue import utcnow, worker_session, get_settings
 from app.models import FacebookAd
+from app.slices.workspace_scope import require_workspace_id, with_workspace
 
 
 def retry_delay(failures, retry_after=0):
@@ -181,8 +182,13 @@ def import_performance(db, provider, sync, ads, settings):
             actions=actions,
             action_values=row.get("action_values", []),
         )
+        resolved_ws = require_workspace_id(sync.workspace_id)
         statement = insert(StagedInsight).values(
-            sync_id=sync.id, ad_id=ad.fb_ad_id, report_date=report_date, payload=payload
+            workspace_id=resolved_ws,
+            sync_id=sync.id,
+            ad_id=ad.fb_ad_id,
+            report_date=report_date,
+            payload=payload,
         )
         db.execute(
             statement.on_conflict_do_update(
@@ -200,22 +206,32 @@ def import_performance(db, provider, sync, ads, settings):
         }
         sync.next_run_at = utcnow()
         return False
+    resolved_ws = require_workspace_id(sync.workspace_id)
     # Promote only a complete validated report; readers retain the previous snapshot until commit.
     db.execute(
-        delete(AdInsight).where(
-            AdInsight.managed_ad_id.in_(state["ad_ids"]),
-            AdInsight.dataset == config.DATASET,
-            AdInsight.report_date.between(since, until),
+        with_workspace(
+            delete(AdInsight).where(
+                AdInsight.managed_ad_id.in_(state["ad_ids"]),
+                AdInsight.dataset == config.DATASET,
+                AdInsight.report_date.between(since, until),
+            ),
+            resolved_ws,
+            AdInsight,
         )
     )
     imported_at = utcnow()
     for staged in db.scalars(
-        select(StagedInsight).where(StagedInsight.sync_id == sync.id)
+        with_workspace(
+            select(StagedInsight).where(StagedInsight.sync_id == sync.id),
+            resolved_ws,
+            StagedInsight,
+        )
     ):
         ad = by_fb_id.get(staged.ad_id)
         if ad is None:
             continue
         values = dict(
+            workspace_id=resolved_ws,
             managed_ad_id=ad.id,
             report_date=staged.report_date,
             dataset=config.DATASET,
@@ -275,16 +291,24 @@ def sync_tick(engine, provider_factory=None):
             check_deadline(sync)
             catch_up = False
             ads = db.scalars(
-                select(ManagedAd).where(
-                    ManagedAd.account_id == sync.account_id,
-                    ManagedAd.owner_id == sync.owner_id,
+                with_workspace(
+                    select(ManagedAd).where(
+                        ManagedAd.account_id == sync.account_id,
+                        ManagedAd.owner_id == sync.owner_id,
+                    ),
+                    require_workspace_id(sync.workspace_id),
+                    ManagedAd,
                 )
             ).all()
             if ads:
                 provider = (
                     provider_factory()
                     if provider_factory
-                    else DeliveryProvider.for_user(db, sync.owner_id)
+                    else DeliveryProvider.for_user(
+                        db,
+                        sync.owner_id,
+                        workspace_id=require_workspace_id(sync.workspace_id),
+                    )
                 )
                 if hasattr(provider, "configure_budget"):
                     provider.configure_budget(engine, sync.account_id, "import")

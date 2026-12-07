@@ -70,5 +70,8 @@ other projects or authorize archiving/deleting the private repository.
   Required GitHub checks still apply.
 - Stop task-owned servers and clean up task-owned test data. Report what was
   changed, tested, merged and deployed separately, including remaining limitations.
-- [CLAUDE.md](CLAUDE.md) contains architecture and coding context. Its runtime
-  guidance must remain consistent with this file and the maintained setup docs.
+- [CLAUDE.md](CLAUDE.md) contains architecture and coding context, and
+  [.claude/rules/engineering-standards.md](.claude/rules/engineering-standards.md)
+  defines gated package, vertical-slice, table-isolation, file-size, test-integrity,
+  and `changelog.d/` standards enforced by `python3 scripts/gates/run_all.py`.
+  Runtime guidance must remain consistent with this file and the maintained setup docs.

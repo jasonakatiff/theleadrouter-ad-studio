@@ -42,7 +42,7 @@ def test_native_migration_preserves_users_and_private_cascade():
             for table in ["leadrouter_connections", "leadrouter_defaults"]:
                 assert {
                     column["name"] for column in inspect(db).get_columns(table)
-                } == set(Base.metadata.tables[table].columns.keys())
+                } == set(Base.metadata.tables[table].columns.keys()) - {"workspace_id"}
             db.execute(
                 text(
                     "INSERT INTO leadrouter_connections (id,user_id,account_type,account_name,encrypted_api_key) VALUES ('test-connection','test-existing','partner','test-account','test-ciphertext')"

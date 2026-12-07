@@ -39,9 +39,14 @@ def decimal_value(value, scale=6):
 
 class DeliveryProvider(FacebookService):
     @classmethod
-    def for_user(cls, db, owner_id):
+    def for_user(cls, db, owner_id, workspace_id=None):
         from app.models import User
         from app.services.meta_connection import resolve_meta_connection
+        from app.slices.rls import (
+            activate_system_rls,
+            activate_workspace_rls,
+            clear_rls_context,
+        )
 
         owner = db.get(User, owner_id) if owner_id else None
         if (
@@ -50,7 +55,33 @@ class DeliveryProvider(FacebookService):
             or not owner.has_permission("campaigns:write")
         ):
             raise ProviderError("Buyer access is no longer available")
-        connection, token = resolve_meta_connection(db, owner_id)
+        effective_ws = workspace_id or (
+            db.info.get("_adstudio_rls_workspace_id") if hasattr(db, "info") else None
+        )
+        connection, token = resolve_meta_connection(
+            db, owner_id, workspace_id=effective_ws
+        )
+        if (
+            connection.get("state") == "disconnected"
+            and effective_ws
+            and effective_ws != "default"
+        ):
+            prev_mode = db.info.get("_adstudio_rls_mode") if hasattr(db, "info") else None
+            prev_ws = (
+                db.info.get("_adstudio_rls_workspace_id") if hasattr(db, "info") else None
+            )
+            try:
+                activate_system_rls(db)
+                connection, token = resolve_meta_connection(
+                    db, owner_id, workspace_id="default"
+                )
+            finally:
+                if prev_mode == "workspace" and prev_ws:
+                    activate_workspace_rls(db, prev_ws)
+                elif prev_mode == "system":
+                    activate_system_rls(db)
+                else:
+                    clear_rls_context(db)
         if not token or not connection["connected"]:
             raise ProviderError("Reconnect the buyer’s Meta account before retrying")
         return cls(token, connection.get("ad_account_id"))

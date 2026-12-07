@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.services.installation_health import schema_ready
 from app.services.installation import record_worker_heartbeat
 from app.database import SessionLocal, engine
+from app.delivery.runtime import workers
 from app.telemetry.instrumentation import install_instrumentation
 from app.telemetry.runtime import collector, emit, error_attributes, error_message, span
 from app.services.account_sync import claim_sync_job, run_sync_job
@@ -63,6 +64,12 @@ def main():
         return
     install_instrumentation(engine)
     collector.start()
+    delivery_enabled = (
+        not args.once
+        and os.getenv("DELIVERY_WORKER_ENABLED", "true").lower() == "true"
+    )
+    if delivery_enabled:
+        workers.start(engine, enabled=True)
     emit("lifecycle", "sync_worker.started")
     print("Workspace sync worker started", flush=True)
     try:
@@ -92,6 +99,8 @@ def main():
         )
         raise
     finally:
+        if delivery_enabled:
+            workers.stop()
         emit("lifecycle", "sync_worker.stopped")
         collector.stop()
 

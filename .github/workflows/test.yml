@@ -10,6 +10,25 @@ permissions:
   contents: read
 
 jobs:
+  engineering-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install SQLAlchemy for workspace scope tests
+        run: pip install sqlalchemy==2.0.36
+      - name: Run engineering and hygiene gates
+        run: |
+          python3 scripts/gates/run_all.py
+          PYTHONPATH=.:backend python3 -m unittest discover -s tests -v
+
   deployment-images:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -80,7 +99,7 @@ jobs:
               connection.execute(text("CREATE DATABASE test_cutover_upgrade"))
           engine.dispose()
           PY
-          pytest tests/ -v --tb=short --cov=app --cov-report=xml
+          pytest tests/ app/slices/ ../packages/py/ -v --tb=short --cov=app --cov-report=xml
 
       - name: Upload coverage
         uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4.6.0
@@ -110,9 +129,10 @@ jobs:
         working-directory: frontend
         run: npx playwright install --with-deps chromium
 
-      - name: Run frontend unit tests and build
+      - name: Run frontend typecheck, unit tests, and build
         working-directory: frontend
         run: |
+          npm run typecheck
           npm run test:unit
           npm run build
 

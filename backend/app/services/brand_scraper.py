@@ -118,13 +118,22 @@ class BrandScraperService:
             # Process each ad - download media and create records
             media_count = 0
             folder_name = sanitize_folder_name(brand_scrape.brand_name)
+            from app.slices.workspace_scope import require_workspace_id
+
+            resolved_ws = require_workspace_id(brand_scrape.workspace_id)
 
             for ad_data in ads_data:
                 try:
-                    ad_record = await self._process_ad(ad_data, brand_scrape.id, folder_name)
+                    ad_record = await self._process_ad(
+                        ad_data,
+                        brand_scrape.id,
+                        folder_name,
+                        workspace_id=resolved_ws,
+                    )
                     if ad_record and ad_record.media_urls:
                         media_count += len(ad_record.media_urls)
                 except Exception as e:
+                    self.db.rollback()
                     capture_exception(e, "brand_scraper.scrape_brand")
                     emit("operation", "research.process_ad", level="error", message=str(e),
                          attributes={**error_attributes(e), "brand_scrape_id": brand_scrape.id})
@@ -137,6 +146,7 @@ class BrandScraperService:
             return brand_scrape
 
         except Exception as e:
+            self.db.rollback()
             capture_exception(e, "brand_scraper.scrape_brand")
             brand_scrape.status = "failed"
             brand_scrape.error_message = str(e)[:500]
@@ -634,7 +644,13 @@ class BrandScraperService:
 
         return ads
 
-    async def _process_ad(self, ad_data: dict, brand_scrape_id: str, folder_name: str) -> Optional[BrandScrapedAd]:
+    async def _process_ad(
+        self,
+        ad_data: dict,
+        brand_scrape_id: str,
+        folder_name: str,
+        workspace_id: str = "default",
+    ) -> Optional[BrandScrapedAd]:
         """Process a single ad: extract media URLs and download to R2."""
         ad_id = ad_data.get("id")
         if not ad_id:
@@ -737,8 +753,11 @@ class BrandScraperService:
         if page_id_from_ad:
             page_link = f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&view_all_page_id={page_id_from_ad}"
 
+        from app.slices.workspace_scope import require_workspace_id
+
         # Create record
         ad_record = BrandScrapedAd(
+            workspace_id=require_workspace_id(workspace_id),
             brand_scrape_id=brand_scrape_id,
             external_id=ad_id,
             page_name=page_name[:200] if page_name else None,

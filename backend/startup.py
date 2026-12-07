@@ -20,6 +20,7 @@ from sqlalchemy import inspect, text
 from app.database import Base, engine, SessionLocal
 from app.core.installation import BOOTSTRAP_LOCK_ID
 from app.services.installation import initialize_owner
+from app.slices.rls import ensure_rls_foundation
 from init_db import seed_roles_and_permissions
 
 
@@ -51,6 +52,7 @@ def bootstrap_database() -> None:
                     )
                 else:
                     command.upgrade(config, "head")
+                ensure_rls_foundation(connection)
             seed_roles_and_permissions()
             with SessionLocal.begin() as db:
                 initialize_owner(db, os.getenv("ADMIN_EMAIL"), os.getenv("ADMIN_PASSWORD"))

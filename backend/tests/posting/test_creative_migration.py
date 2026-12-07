@@ -60,7 +60,7 @@ def test_creative_upgrade_backfills_without_inventing_users_and_downgrades(engin
                 assert {
                     column["name"]
                     for column in inspect(connection).get_columns(model.__tablename__)
-                } == set(model.__table__.columns.keys())
+                } == set(model.__table__.columns.keys()) - {"workspace_id"}
             with Operations.context(MigrationContext.configure(connection)):
                 migration.downgrade()
             assert (

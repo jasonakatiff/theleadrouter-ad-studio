@@ -27,12 +27,15 @@ _STATE_TTL_MINUTES = 10
 _COOKIE_NAME = "oauth_state"
 
 
-def create_oauth_state(user_id: str, provider: str) -> str:
-    """Create a short-lived, signed state token bound to a user and provider."""
+def create_oauth_state(
+    user_id: str, provider: str, workspace_id: str = "default"
+) -> str:
+    """Create a short-lived, signed state token bound to a user, provider, and workspace."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
         "provider": provider,
+        "workspace_id": (workspace_id or "default").strip() or "default",
         "nonce": secrets.token_urlsafe(16),
         "purpose": "oauth_state",
         "iat": now,
@@ -41,9 +44,8 @@ def create_oauth_state(user_id: str, provider: str) -> str:
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=_ALGORITHM)
 
 
-def verify_oauth_state(token: str, provider: str) -> str:
-    """Verify a state token and return the bound user_id. Raises ValueError on
-    any failure (expired, wrong provider, tampered, wrong purpose)."""
+def verify_oauth_state_with_workspace(token: str, provider: str) -> tuple[str, str]:
+    """Verify a state token and return (user_id, workspace_id)."""
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[_ALGORITHM])
     except JWTError as exc:
@@ -57,6 +59,15 @@ def verify_oauth_state(token: str, provider: str) -> str:
     user_id = payload.get("sub")
     if not user_id:
         raise ValueError("OAuth state token is missing a user id")
+    raw_ws = payload.get("workspace_id")
+    ws_id = str(raw_ws).strip() if isinstance(raw_ws, str) and raw_ws.strip() else "default"
+    return user_id, ws_id
+
+
+def verify_oauth_state(token: str, provider: str) -> str:
+    """Verify a state token and return the bound user_id. Raises ValueError on
+    any failure (expired, wrong provider, tampered, wrong purpose)."""
+    user_id, _ws_id = verify_oauth_state_with_workspace(token, provider)
     return user_id
 
 

@@ -21,6 +21,8 @@ from app.delivery.recovery import notify_failure
 from app.delivery.provider import DeliveryProvider, ProviderError, job_marker
 from app.delivery.budget import RequestDeferred
 from app.models import FacebookAd, User
+from app.slices.rls import activate_system_rls
+from app.slices.workspace_scope import require_workspace_id, with_workspace
 
 
 def utcnow():
@@ -44,6 +46,7 @@ def worker_session(engine, lane):
             return
         try:
             with Session(bind=connection, expire_on_commit=False) as db:
+                activate_system_rls(db)
                 yield db
         finally:
             if not connection.invalidated:
@@ -55,7 +58,8 @@ def worker_session(engine, lane):
                 connection.commit()
 
 
-def enqueue(db, owner_id, request_key, account_id, kind, payload):
+def enqueue(db, owner_id, request_key, account_id, kind, payload, workspace_id="default"):
+    resolved_ws = require_workspace_id(workspace_id)
     fingerprint = hashlib.sha256(
         json.dumps(
             [
@@ -77,8 +81,12 @@ def enqueue(db, owner_id, request_key, account_id, kind, payload):
         {"owner": owner_id},
     )
     existing = db.scalar(
-        select(DeliveryJob).where(
-            DeliveryJob.owner_id == owner_id, DeliveryJob.request_key == request_key
+        with_workspace(
+            select(DeliveryJob).where(
+                DeliveryJob.owner_id == owner_id, DeliveryJob.request_key == request_key
+            ),
+            resolved_ws,
+            DeliveryJob,
         )
     )
     if existing:
@@ -87,16 +95,21 @@ def enqueue(db, owner_id, request_key, account_id, kind, payload):
         db.commit()
         return existing
     pending = db.scalar(
-        select(func.count())
-        .select_from(DeliveryJob)
-        .where(
-            DeliveryJob.owner_id == owner_id,
-            DeliveryJob.status.in_(["queued", "working"]),
+        with_workspace(
+            select(func.count())
+            .select_from(DeliveryJob)
+            .where(
+                DeliveryJob.owner_id == owner_id,
+                DeliveryJob.status.in_(["queued", "working"]),
+            ),
+            resolved_ws,
+            DeliveryJob,
         )
     )
     if pending >= config.MAX_PENDING_PER_BUYER:
         raise ValueError("Your posting queue is full")
     job = DeliveryJob(
+        workspace_id=resolved_ws,
         owner_id=owner_id,
         request_key=request_key,
         request_hash=fingerprint,
@@ -172,17 +185,23 @@ def posting_allowed(db, settings, now):
 
 
 def finish_attempt(db, job):
+    resolved_ws = require_workspace_id(job.workspace_id)
     db.execute(
-        update(DeliveryPostAttempt)
-        .where(
-            DeliveryPostAttempt.job_id == job.id,
-            DeliveryPostAttempt.finished_at.is_(None),
+        with_workspace(
+            update(DeliveryPostAttempt)
+            .where(
+                DeliveryPostAttempt.job_id == job.id,
+                DeliveryPostAttempt.finished_at.is_(None),
+            )
+            .values(finished_at=utcnow()),
+            resolved_ws,
+            DeliveryPostAttempt,
         )
-        .values(finished_at=utcnow())
     )
 
 
 def persist_ad(db, job, fb_ad_id):
+    resolved_ws = require_workspace_id(job.workspace_id)
     p, result = job.payload, job.results
     creative_id = result.get("creative_id") or p["creative_id"]
     adset_id = p["adset_id"]
@@ -192,6 +211,7 @@ def persist_ad(db, job, fb_ad_id):
         if not db.get(FacebookAd, local_id):
             db.add(
                 FacebookAd(
+                    workspace_id=resolved_ws,
                     id=local_id,
                     created_by_id=job.owner_id,
                     adset_id=p["local_adset_id"],
@@ -216,6 +236,7 @@ def persist_ad(db, job, fb_ad_id):
     db.execute(
         insert(ManagedAd)
         .values(
+            workspace_id=resolved_ws,
             job_id=job.id,
             owner_id=job.owner_id,
             creative_asset_id=job.creative_asset_id,
@@ -234,8 +255,13 @@ def persist_ad(db, job, fb_ad_id):
     for kind in ["status", "performance"]:
         db.execute(
             insert(DeliverySync)
-            .values(owner_id=job.owner_id, account_id=job.account_id, kind=kind)
-            .on_conflict_do_nothing()
+            .values(
+                workspace_id=resolved_ws,
+                owner_id=job.owner_id,
+                account_id=job.account_id,
+                kind=kind,
+            )
+            .on_conflict_do_nothing(constraint="uq_delivery_sync")
         )
     job.results = {**result, "ad_id": fb_ad_id}
     job.status, job.stage, job.error_message = "succeeded", "complete", None
@@ -424,7 +450,9 @@ def posting_tick(engine, provider_factory=None):
             provider = (
                 provider_factory()
                 if provider_factory
-                else DeliveryProvider.for_user(db, job.owner_id)
+                else DeliveryProvider.for_user(
+                    db, job.owner_id, workspace_id=require_workspace_id(job.workspace_id)
+                )
             )
             if hasattr(provider, "configure_budget"):
                 provider.configure_budget(engine, job.account_id, "interactive")
@@ -443,7 +471,13 @@ def posting_tick(engine, provider_factory=None):
         job.status = "working"
         if job.stage == "ad":
             job.post_started_at = now
-            db.add(DeliveryPostAttempt(job_id=job.id, started_at=now))
+            db.add(
+                DeliveryPostAttempt(
+                    workspace_id=require_workspace_id(job.workspace_id),
+                    job_id=job.id,
+                    started_at=now,
+                )
+            )
         db.commit()
         try:
             if job.stage == "image":

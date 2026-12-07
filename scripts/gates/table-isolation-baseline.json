@@ -1,0 +1,7 @@
+[
+  "backend/app/slices/analytics/models.py:analytics_sources->google_ads_connections",
+  "backend/app/slices/analytics/models.py:analytics_sources->tiktok_ads_connections",
+  "backend/app/slices/connections/models.py:account_snapshots->workspace_accounts",
+  "backend/app/slices/connections/models.py:account_sync_jobs->workspace_accounts",
+  "backend/app/slices/platform/models.py:workspace_accounts->meta_ads_connections"
+]

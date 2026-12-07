@@ -42,6 +42,7 @@ services:
       TIKTOK_ADS_OAUTH_REDIRECT_URI: http://localhost:${AD_STUDIO_BACKEND_PORT:-8000}/api/v1/tiktok-ads/oauth/callback
     volumes:
       - ./backend:/app
+      - ./packages/py:/opt/adstudio/py:ro
       - ads_studio_media:/app/uploads
     ports:
       - "127.0.0.1:${AD_STUDIO_BACKEND_PORT:-8000}:8000"
@@ -63,6 +64,7 @@ services:
     environment: *backend-environment
     volumes:
       - ./backend/app:/app/app
+      - ./packages/py:/opt/adstudio/py:ro
     depends_on:
       backend:
         condition: service_healthy
