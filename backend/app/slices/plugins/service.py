@@ -7,11 +7,9 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import secrets
-import threading
 
 from fastapi import Depends, HTTPException
 from sqlalchemy import and_, or_, text
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.core import plugin_config as limits
@@ -19,9 +17,9 @@ from app.database import get_db
 from app.schemas.plugins import PLACEHOLDER, PluginDocument, bounded_json
 from app.slices.platform import User
 from app.slices.rls import (
-    RLS_SYSTEM_ROLE,
+    activate_system_rls,
     activate_workspace_rls,
-    ensure_rls_foundation,
+    clear_rls_context,
 )
 from app.slices.workspace_scope import require_workspace_id, with_workspace
 from app.telemetry.runtime import trace_context
@@ -36,30 +34,13 @@ from .state_machine import (
 
 PENDING = PENDING_PLUGIN_RUN_STATES
 
-_RLS_INIT_LOCK = threading.Lock()
-_RLS_READY_BINDS: set[int] = set()
-
-
-def ensure_plugins_rls(db: Session) -> None:
-    """Provision PostgreSQL RLS roles and forced policies once per database engine."""
-    bind = db.get_bind()
-    if getattr(bind.dialect, "name", "") != "postgresql":
-        return
-    bind_id = id(bind)
-    if bind_id in _RLS_READY_BINDS:
-        return
-    with _RLS_INIT_LOCK:
-        if bind_id in _RLS_READY_BINDS:
-            return
-        if isinstance(bind, Engine):
-            with bind.begin() as conn:
-                ensure_rls_foundation(conn)
-            _RLS_READY_BINDS.add(bind_id)
+def ensure_plugins_rls(_db: Session) -> None:
+    """No-op at request time; RLS DDL is provisioned at startup and migration."""
+    return None
 
 
 def plugins_rls_guard(db: Session = Depends(get_db)) -> Iterator[None]:
-    """Ensure RLS readiness before route dependencies and clean transaction role state on exit."""
-    ensure_plugins_rls(db)
+    """Clean transaction role state on exit without running DDL on live requests."""
     try:
         yield
     except Exception:
@@ -67,11 +48,7 @@ def plugins_rls_guard(db: Session = Depends(get_db)) -> Iterator[None]:
             db.rollback()
         raise
     finally:
-        if db.in_transaction():
-            db.execute(text("RESET ROLE"))
-            db.execute(
-                text("SELECT set_config('app.current_workspace_id', '', true)")
-            )
+        clear_rls_context(db)
 
 
 def now() -> datetime:
@@ -500,8 +477,7 @@ def worker_installation(
         raise HTTPException(401, "Invalid service credential")
 
     hashed = token_hash(credential)
-    if getattr(db.get_bind().dialect, "name", "") == "postgresql":
-        db.execute(text(f"SET LOCAL ROLE {RLS_SYSTEM_ROLE}"))
+    activate_system_rls(db)
     ws_row = db.execute(
         text(
             "SELECT workspace_id FROM plugin_installations WHERE worker_key_hash = :key_hash"

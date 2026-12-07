@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Optional
 
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_active_user
 from app.database import get_db
-from app.slices.rls import activate_workspace_rls
+from app.slices.rls import activate_workspace_rls, clear_rls_context
 
 DEFAULT_WORKSPACE_ID = "default"
 
@@ -67,6 +68,10 @@ async def get_workspace_context(
     x_workspace_id: Optional[str] = Header(default=None, alias="X-Workspace-ID"),
     user: object = Depends(get_current_active_user),
     db: Session = Depends(get_db),
-) -> WorkspaceContext:
-    """FastAPI dependency returning an RLS-activated WorkspaceContext."""
-    return resolve_and_activate_workspace(db, user, x_workspace_id)
+) -> AsyncIterator[WorkspaceContext]:
+    """FastAPI dependency returning an RLS-activated WorkspaceContext across the request."""
+    ctx = resolve_and_activate_workspace(db, user, x_workspace_id)
+    try:
+        yield ctx
+    finally:
+        clear_rls_context(db)

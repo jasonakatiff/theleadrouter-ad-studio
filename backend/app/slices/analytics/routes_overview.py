@@ -4,7 +4,7 @@ from datetime import date, timedelta, timezone
 import sys
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from google.ads.googleads.errors import GoogleAdsException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -30,7 +30,12 @@ from app.slices.connections import GoogleAdsConnection, TikTokAdsConnection
 from app.slices.creative_studio import GeneratedAd, WinningAd
 from app.slices.delivery import FacebookCampaign
 from app.slices.platform import ApiKey, User
-from app.slices.workspace_deps import WorkspaceContext, get_workspace_context
+from app.slices.rls import clear_rls_context
+from app.slices.workspace_deps import (
+    WorkspaceContext,
+    get_workspace_context,
+    resolve_and_activate_workspace,
+)
 from app.slices.workspace_scope import with_workspace
 from app.telemetry.runtime import capture_exception
 
@@ -296,6 +301,7 @@ bot_router = APIRouter()
 
 @bot_router.get("/connections")
 def list_connections(
+    x_workspace_id: Optional[str] = Header(default=None, alias="X-Workspace-ID"),
     api_key: ApiKey = Depends(require_api_key_scope("ads:read")),
     db: Session = Depends(get_db),
 ):
@@ -304,42 +310,56 @@ def list_connections(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This API key is not bound to an owner and cannot read Ads Studio connections.",
         )
-    google = (
-        db.query(GoogleAdsConnection)
-        .filter(
-            GoogleAdsConnection.user_id == api_key.created_by_user_id,
-            GoogleAdsConnection.is_active.is_(True),
+    owner = db.get(User, api_key.created_by_user_id)
+    if owner is None or not owner.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="API key owner is inactive.",
         )
-        .all()
-    )
-    tiktok = (
-        db.query(TikTokAdsConnection)
-        .filter(
-            TikTokAdsConnection.user_id == api_key.created_by_user_id,
-            TikTokAdsConnection.is_active.is_(True),
+    ctx = resolve_and_activate_workspace(db, owner, x_workspace_id)
+    try:
+        google = (
+            with_workspace(
+                db.query(GoogleAdsConnection), ctx.workspace_id, GoogleAdsConnection
+            )
+            .filter(
+                GoogleAdsConnection.user_id == api_key.created_by_user_id,
+                GoogleAdsConnection.is_active.is_(True),
+            )
+            .all()
         )
-        .all()
-    )
-    return {
-        "google_ads": [
-            {
-                "customer_id": connection.customer_id,
-                "account_name": connection.account_name,
-                "connected_at": connection.created_at,
-            }
-            for connection in google
-        ],
-        "tiktok_ads": [
-            {
-                "advertiser_id": connection.advertiser_id,
-                "account_name": connection.account_name,
-                "connected_at": connection.created_at,
-            }
-            for connection in tiktok
-        ],
-        "capabilities": ["ads:read"],
-        "writes_enabled": False,
-    }
+        tiktok = (
+            with_workspace(
+                db.query(TikTokAdsConnection), ctx.workspace_id, TikTokAdsConnection
+            )
+            .filter(
+                TikTokAdsConnection.user_id == api_key.created_by_user_id,
+                TikTokAdsConnection.is_active.is_(True),
+            )
+            .all()
+        )
+        return {
+            "google_ads": [
+                {
+                    "customer_id": connection.customer_id,
+                    "account_name": connection.account_name,
+                    "connected_at": connection.created_at,
+                }
+                for connection in google
+            ],
+            "tiktok_ads": [
+                {
+                    "advertiser_id": connection.advertiser_id,
+                    "account_name": connection.account_name,
+                    "connected_at": connection.created_at,
+                }
+                for connection in tiktok
+            ],
+            "capabilities": ["ads:read"],
+            "writes_enabled": False,
+        }
+    finally:
+        clear_rls_context(db)
 
 
 @bot_router.get("/safety")

@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-import threading
 from typing import Optional
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import text
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.slices.platform import User
-from app.slices.rls import activate_workspace_rls, ensure_rls_foundation
+from app.slices.rls import activate_workspace_rls, clear_rls_context
 from app.slices.workspace_deps import DEFAULT_WORKSPACE_ID, resolve_and_activate_workspace
 from app.slices.workspace_scope import require_workspace_id, with_workspace
 
@@ -25,30 +22,13 @@ from .models import (
     TikTokAdsConnection,
 )
 
-_RLS_INIT_LOCK = threading.Lock()
-_RLS_READY_BINDS: set[int] = set()
-
-
-def ensure_connections_rls(db: Session) -> None:
-    """Provision PostgreSQL RLS roles and forced policies once per database engine."""
-    bind = db.get_bind()
-    if getattr(bind.dialect, "name", "") != "postgresql":
-        return
-    bind_id = id(bind)
-    if bind_id in _RLS_READY_BINDS:
-        return
-    with _RLS_INIT_LOCK:
-        if bind_id in _RLS_READY_BINDS:
-            return
-        if isinstance(bind, Engine):
-            with bind.begin() as conn:
-                ensure_rls_foundation(conn)
-            _RLS_READY_BINDS.add(bind_id)
+def ensure_connections_rls(_db: Session) -> None:
+    """No-op at request time; RLS DDL is provisioned at startup and migration."""
+    return None
 
 
 def connections_rls_guard(db: Session = Depends(get_db)) -> Iterator[None]:
-    """Ensure RLS readiness before route dependencies and clean transaction role state on exit."""
-    ensure_connections_rls(db)
+    """Clean transaction role state on exit without running DDL on live requests."""
     try:
         yield
     except Exception:
@@ -56,11 +36,7 @@ def connections_rls_guard(db: Session = Depends(get_db)) -> Iterator[None]:
             db.rollback()
         raise
     finally:
-        if db.in_transaction():
-            db.execute(text("RESET ROLE"))
-            db.execute(
-                text("SELECT set_config('app.current_workspace_id', '', true)")
-            )
+        clear_rls_context(db)
 
 
 def resolve_oauth_callback_workspace(

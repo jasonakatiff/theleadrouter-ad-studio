@@ -114,6 +114,97 @@ def test_rls_foundation_enforces_workspace_isolation_against_raw_sql_and_resets_
         engine.dispose()
 
 
+def test_rls_persists_across_commit_and_non_superuser_login_fails_closed():
+    from app.slices.rls import RLS_SYSTEM_ROLE, activate_system_rls
+
+    engine = _isolated_engine()
+    SessionFactory = sessionmaker(bind=engine)
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS test_rls_commit_guard (
+                    id VARCHAR(64) PRIMARY KEY,
+                    workspace_id VARCHAR(64) NOT NULL,
+                    name TEXT NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(text("TRUNCATE TABLE test_rls_commit_guard"))
+        ensure_rls_foundation(conn, extra_tables=("test_rls_commit_guard",))
+        conn.execute(
+            text(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'test_rls_login') THEN
+                        CREATE ROLE test_rls_login NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS INHERIT;
+                    END IF;
+                END $$;
+                """
+            )
+        )
+        conn.execute(text(f"GRANT {RLS_ROLE} TO test_rls_login"))
+        conn.execute(text(f"GRANT {RLS_SYSTEM_ROLE} TO test_rls_login"))
+        conn.execute(text("GRANT test_rls_login TO CURRENT_USER"))
+
+    try:
+        with SessionFactory() as db_seed:
+            activate_system_rls(db_seed)
+            db_seed.execute(
+                text(
+                    "INSERT INTO test_rls_commit_guard (id, workspace_id, name) VALUES "
+                    "('test-a', 'test-ws-alpha', 'Alpha'), ('test-b', 'test-ws-beta', 'Beta')"
+                )
+            )
+            db_seed.commit()
+
+        # 1. After db.commit(), subsequent transactions on the same Session stay locked to ws-alpha
+        with SessionFactory() as db_alpha:
+            activate_workspace_rls(db_alpha, "test-ws-alpha")
+            db_alpha.execute(
+                text("UPDATE test_rls_commit_guard SET name = 'Alpha-v2' WHERE id = 'test-a'")
+            )
+            db_alpha.commit()
+
+            active_role = db_alpha.execute(text("SELECT current_user")).scalar()
+            active_ws = db_alpha.execute(
+                text("SELECT current_setting('app.current_workspace_id', true)")
+            ).scalar()
+            assert active_role == RLS_ROLE
+            assert active_ws == "test-ws-alpha"
+
+            visible = db_alpha.execute(
+                text("SELECT id FROM test_rls_commit_guard ORDER BY id")
+            ).scalars().all()
+            assert visible == ["test-a"]
+
+            with pytest.raises(DBAPIError):
+                db_alpha.execute(
+                    text(
+                        "INSERT INTO test_rls_commit_guard (id, workspace_id, name) "
+                        "VALUES ('test-leak', 'test-ws-beta', 'Leak')"
+                    )
+                )
+            db_alpha.rollback()
+
+        # 2. Non-superuser login role granted both roles fails closed until explicit activation
+        with SessionFactory() as db_login:
+            db_login.execute(text("SET LOCAL ROLE test_rls_login"))
+            unactivated = db_login.execute(
+                text("SELECT id FROM test_rls_commit_guard")
+            ).scalars().all()
+            assert unactivated == []
+            db_login.rollback()
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS test_rls_commit_guard CASCADE"))
+            conn.execute(text("DROP ROLE IF EXISTS test_rls_login"))
+        engine.dispose()
+
+
 def test_all_49_workspace_tables_enforce_forced_rls_in_live_postgres():
     from app.database import Base
     import app.models  # noqa: F401

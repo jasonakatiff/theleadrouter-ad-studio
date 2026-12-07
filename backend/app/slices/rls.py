@@ -6,7 +6,8 @@ from collections.abc import Iterable
 import re
 from typing import Any
 
-from sqlalchemy import inspect, text
+from sqlalchemy import event, inspect, text
+from sqlalchemy.orm import Session
 
 from app.slices.workspace_scope import require_workspace_id
 
@@ -124,13 +125,14 @@ def enable_workspace_rls_sql(table_name: str) -> list[str]:
     policy = _valid_identifier(RLS_POLICY)
     sys_policy = _valid_identifier(RLS_SYSTEM_POLICY)
     expr = f"workspace_id = NULLIF(current_setting('{RLS_GUC}', true), '')"
+    sys_expr = f"current_user = '{sys_role}'"
     return [
         f'ALTER TABLE "{tbl}" ENABLE ROW LEVEL SECURITY',
         f'ALTER TABLE "{tbl}" FORCE ROW LEVEL SECURITY',
         f'DROP POLICY IF EXISTS {policy} ON "{tbl}"',
         f'CREATE POLICY {policy} ON "{tbl}" FOR ALL TO {app_role} USING ({expr}) WITH CHECK ({expr})',
         f'DROP POLICY IF EXISTS {sys_policy} ON "{tbl}"',
-        f'CREATE POLICY {sys_policy} ON "{tbl}" FOR ALL TO {sys_role} USING (true) WITH CHECK (true)',
+        f'CREATE POLICY {sys_policy} ON "{tbl}" FOR ALL TO {sys_role} USING ({sys_expr}) WITH CHECK ({sys_expr})',
     ]
 
 
@@ -151,16 +153,83 @@ def ensure_rls_foundation(
             apply_workspace_rls(connection, tbl)
 
 
-def activate_workspace_rls(session_or_conn: Any, workspace_id: str | None) -> str:
-    """Drop transaction role to adstudio_app (NOBYPASSRLS) and bind app.current_workspace_id."""
-    resolved = require_workspace_id(workspace_id)
-    role = _valid_identifier(RLS_ROLE)
-    session_or_conn.execute(text(f"SET LOCAL ROLE {role}"))
-    session_or_conn.execute(
+def _apply_rls_on_target(target: Any, role_name: str, workspace_id: str) -> None:
+    role = _valid_identifier(role_name)
+    target.execute(text(f"SET LOCAL ROLE {role}"))
+    target.execute(
         text("SELECT set_config(:guc, :ws_id, true)"),
-        {"guc": RLS_GUC, "ws_id": resolved},
+        {"guc": RLS_GUC, "ws_id": workspace_id},
     )
+
+
+def _reapply_session_rls(session: Session, _transaction: Any, connection: Any) -> None:
+    if getattr(connection.dialect, "name", "") != "postgresql":
+        return
+    if session.info.get("_adstudio_rls_applying"):
+        return
+    mode = session.info.get("_adstudio_rls_mode")
+    if mode == "workspace":
+        ws_id = require_workspace_id(session.info.get("_adstudio_rls_workspace_id"))
+        _apply_rls_on_target(connection, RLS_ROLE, ws_id)
+    elif mode == "system":
+        _apply_rls_on_target(connection, RLS_SYSTEM_ROLE, "")
+
+
+if not getattr(Session, "_adstudio_rls_after_begin_attached", False):
+    event.listen(Session, "after_begin", _reapply_session_rls)
+    setattr(Session, "_adstudio_rls_after_begin_attached", True)
+
+
+def activate_workspace_rls(session_or_conn: Any, workspace_id: str | None) -> str:
+    """Drop transaction role to adstudio_app (NOBYPASSRLS) and persist across Session commits."""
+    resolved = require_workspace_id(workspace_id)
+    if isinstance(session_or_conn, Session):
+        session_or_conn.info["_adstudio_rls_mode"] = "workspace"
+        session_or_conn.info["_adstudio_rls_workspace_id"] = resolved
+        if getattr(session_or_conn.get_bind().dialect, "name", "") != "postgresql":
+            return resolved
+        session_or_conn.info["_adstudio_rls_applying"] = True
+        try:
+            _apply_rls_on_target(session_or_conn, RLS_ROLE, resolved)
+        finally:
+            session_or_conn.info.pop("_adstudio_rls_applying", None)
+        return resolved
+
+    _apply_rls_on_target(session_or_conn, RLS_ROLE, resolved)
     return resolved
+
+
+def activate_system_rls(session_or_conn: Any) -> None:
+    """Switch transaction role to adstudio_system for cross-workspace maintenance/workers."""
+    if isinstance(session_or_conn, Session):
+        session_or_conn.info["_adstudio_rls_mode"] = "system"
+        session_or_conn.info.pop("_adstudio_rls_workspace_id", None)
+        if getattr(session_or_conn.get_bind().dialect, "name", "") != "postgresql":
+            return
+        session_or_conn.info["_adstudio_rls_applying"] = True
+        try:
+            _apply_rls_on_target(session_or_conn, RLS_SYSTEM_ROLE, "")
+        finally:
+            session_or_conn.info.pop("_adstudio_rls_applying", None)
+        return
+
+    _apply_rls_on_target(session_or_conn, RLS_SYSTEM_ROLE, "")
+
+
+def clear_rls_context(session_or_conn: Any) -> None:
+    """Clear Session-persisted RLS role/workspace metadata and reset active transaction role."""
+    if isinstance(session_or_conn, Session):
+        session_or_conn.info.pop("_adstudio_rls_mode", None)
+        session_or_conn.info.pop("_adstudio_rls_workspace_id", None)
+        session_or_conn.info.pop("_adstudio_rls_applying", None)
+        if (
+            session_or_conn.in_transaction()
+            and getattr(session_or_conn.get_bind().dialect, "name", "") == "postgresql"
+        ):
+            session_or_conn.execute(text("RESET ROLE"))
+            session_or_conn.execute(
+                text("SELECT set_config(:guc, '', true)"), {"guc": RLS_GUC}
+            )
 
 
 def audit_database_rls(
