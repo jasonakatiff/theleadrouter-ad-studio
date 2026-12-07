@@ -1,1 +1,6 @@
-{}
+{
+  "frontend/src/components/AdCreativeStep.jsx": {
+    "max": 1240,
+    "plan": "docs/plans/monorepo-slices-phase-0.md"
+  }
+}

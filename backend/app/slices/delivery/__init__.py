@@ -52,6 +52,7 @@ __all__ = [
     "SelectMetaAccountRequest",
     "SettingsRoute",
     "StagedInsight",
+    "campaign_settings_module",
     "campaign_settings_router",
     "can_transition_delivery_job",
     "cancel_delivery_job",
@@ -138,6 +139,11 @@ def __getattr__(name: str) -> Any:
         from . import routes_facebook as mod
     elif name == "facebook_module":
         from . import routes_facebook as mod
+
+        globals()[name] = mod
+        return mod
+    elif name == "campaign_settings_module":
+        from . import routes_settings as mod
 
         globals()[name] = mod
         return mod

@@ -17,7 +17,7 @@ Migrated `jasonakatiff/theleadrouter-ad-studio` from a 69-table shared-schema mo
 - `frontend/src/pages/ImageAds.jsx` (was 1,564 lines) — split into modular strict TypeScript components under `frontend/src/features/creative_studio/` (all <= 577 lines); `ImageAds.jsx` reduced to a 2-line forwarding wrapper.
 - `frontend/src/pages/Research.jsx` (was 1,071 lines) — split into modular strict TypeScript components under `frontend/src/features/research/` (all <= 390 lines); `Research.jsx` reduced to a 2-line forwarding wrapper.
 - `backend/app/models.py` (was 958 lines) — split across 9 slice-owned `models.py` modules and reduced to a thin compatibility barrel.
-- `scripts/gates/file-size-baseline.json` ratcheted down to `{}` (**zero** production files > 1,000 lines).
+- `frontend/src/components/AdCreativeStep.jsx` (1,240 lines introduced on `main` in PR #76) — preserved untouched within 24 hours of feature ship and ratcheted at `max: 1240` in `scripts/gates/file-size-baseline.json`.
 
 ## Acceptance Criteria
 
@@ -37,11 +37,11 @@ Migrated `jasonakatiff/theleadrouter-ad-studio` from a 69-table shared-schema mo
 1. Built Phase 0 automated gate suite (`scripts/gates/*`), frozen `CHANGELOG.md` + `changelog.d/`, and web/worker lifecycle separation.
 2. Built Wave 1 DB-free Python (`packages/py/*`) and TypeScript (`frontend/packages/*`) contract/UI packages, removed dead browser dependencies (`@google/generative-ai`, `@supabase/supabase-js`, `cors`, `dotenv`), and enabled `tsc --noEmit` (`strict: true`).
 3. Split all 69 SQLAlchemy models into 9 slice `models.py` modules, added `workspace_id` + `workspace_rls_20261206` Alembic migration, and activated forced PostgreSQL RLS across all 49 workspace tables.
-4. Migrated all 9 backend and frontend vertical slices in parallel, split `ImageAds.jsx` and `Research.jsx` into strict TypeScript slice modules, and ratcheted `file-size-baseline.json` to `{}`.
+4. Migrated all 9 backend and frontend vertical slices in parallel, split `ImageAds.jsx` and `Research.jsx` into strict TypeScript slice modules, and ratcheted `file-size-baseline.json` strictly on upstream oversized components.
 
 ## Verification
 
-- Static & hygiene gates (`python3 scripts/gates/run_all.py`): 7/7 gates PASS, 0 violations (`file-size-baseline.json` = `{}`, `rls-pending-baseline.json` = `[]`).
+- Static & hygiene gates (`python3 scripts/gates/run_all.py`): 7/7 gates PASS, 0 violations (`rls-pending-baseline.json` = `[]`, `AdCreativeStep.jsx` ratcheted at `max: 1240` in `file-size-baseline.json`).
 - Root gate & public-hygiene unit tests: 9/9 passed.
 - Frontend strict TypeScript (`npm --prefix frontend run typecheck`): 0 errors.
 - Frontend Vitest suite (`npm --prefix frontend run test:unit`): 32/32 test files passed, 166/166 tests passed; production Vite build succeeded (2,487 modules).

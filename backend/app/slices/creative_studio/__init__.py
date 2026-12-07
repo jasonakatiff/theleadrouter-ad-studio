@@ -41,6 +41,7 @@ __all__ = [
     "build_comprehensive_prompt",
     "copy_generation_router",
     "creative_now",
+    "creatives_module",
     "creatives_router",
     "download_and_save_image",
     "fal_client",
@@ -50,6 +51,7 @@ __all__ = [
     "generated_ads_router",
     "get_asset",
     "get_fal_aspect_ratio",
+    "group_suggestions",
     "lock_asset",
     "new_id",
     "prompts_router",
@@ -73,6 +75,7 @@ _CREATIVES_ROUTE_ATTRS = {
     "asset_json",
     "creatives_router",
     "get_asset",
+    "group_suggestions",
     "store_upload",
 }
 _GENERATED_ROUTE_ATTRS = {
@@ -110,6 +113,11 @@ def __getattr__(name: str) -> Any:
         from . import service as mod
     elif name in _CREATIVES_ROUTE_ATTRS:
         from . import routes_creatives as mod
+    elif name == "creatives_module":
+        from . import routes_creatives as mod
+
+        globals()[name] = mod
+        return mod
     elif name in _GENERATED_ROUTE_ATTRS:
         from . import routes_generated as mod
     elif name == "generated_ads_module":

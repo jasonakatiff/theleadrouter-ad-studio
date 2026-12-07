@@ -1,6 +1,7 @@
 """Campaign presets, tracking defaults, and preflight router for the delivery slice."""
 
 from datetime import datetime, timezone
+import re
 import sys
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
@@ -329,11 +330,50 @@ class PreflightRequest(BaseModel):
     ad_account_id: str = Field(min_length=1)
     campaignData: Dict[str, Any]
     adsetData: Dict[str, Any]
+    adsetsData: Optional[List[Dict[str, Any]]] = Field(
+        default=None, min_length=1, max_length=50
+    )
     creativeData: Dict[str, Any]
     adsData: List[Dict[str, Any]] = Field(min_length=1, max_length=500)
 
     class Config:
         extra = "forbid"
+
+
+def _validate_new_adset(raw_adset, campaign, account):
+    adset = dict(raw_adset)
+    if not adset.get("name", "").strip():
+        raise CampaignValidationError("Ad Set Name is required.")
+    validate_objective(
+        campaign["objective"],
+        adset.get("optimizationGoal"),
+        adset.get("conversionEvent"),
+    )
+    adset.update(
+        objective=campaign["objective"],
+        campaign_id=campaign.get("fbCampaignId") or "<new campaign>",
+        budgetType=campaign["budgetType"],
+    )
+    if campaign["budgetType"] == "CBO":
+        adset.update(
+            bidStrategy=campaign.get("bidStrategy"),
+            bidAmount=campaign.get("bidAmount"),
+        )
+    adset_review = adset_params(
+        {**adset, "status": "PAUSED"}, account.get("timezone_name")
+    )
+    minimum = int(account.get("min_daily_budget") or 1)
+    if adset_review.get("daily_budget", minimum) < minimum:
+        raise CampaignValidationError(
+            "Daily budget is below the ad account minimum."
+        )
+    if not adset_review["targeting"].get("geo_locations"):
+        raise CampaignValidationError("Include at least one location.")
+    if not adset_review.get("start_time") or datetime.fromisoformat(
+        adset_review["start_time"].replace("Z", "+00:00")
+    ) <= datetime.now(timezone.utc):
+        raise CampaignValidationError("Start time must be in the future.")
+    return adset_review
 
 
 @campaign_settings_router.post("/preflight")
@@ -355,8 +395,19 @@ def preflight(
             dict(payload.adsetData),
             payload.creativeData,
         )
+        adsets_input = payload.adsetsData
+        if adsets_input is not None:
+            if len(adsets_input) > 1 and any(
+                item.get("isExisting") for item in adsets_input
+            ):
+                raise CampaignValidationError(
+                    "Multiple ad groups require creating new ad sets."
+                )
+            needs_min_budget = any(not item.get("isExisting") for item in adsets_input)
+        else:
+            needs_min_budget = not adset.get("isExisting")
         if (
-            not adset.get("isExisting")
+            needs_min_budget
             or (not campaign.get("isExisting") and campaign.get("budgetType") == "CBO")
         ) and account.get("min_daily_budget") is None:
             raise CampaignValidationError(
@@ -403,9 +454,51 @@ def preflight(
                 raise CampaignValidationError(
                     "Select countries for the Special Ad Category."
                 )
-        if adset.get("isExisting"):
+        adsets_review = None
+        adsets_by_id = {}
+        if adsets_input is not None:
+            adsets_review = []
+            for raw_item in adsets_input:
+                local_id = str(raw_item.get("id") or "").strip()
+                if not local_id or local_id in adsets_by_id:
+                    raise CampaignValidationError(
+                        "Each ad group requires a unique identifier."
+                    )
+                if raw_item.get("isExisting"):
+                    fb_adset_id = str(raw_item.get("fbAdsetId") or "")
+                    if not re.fullmatch(r"[0-9]+", fb_adset_id):
+                        raise CampaignValidationError("Select a valid existing ad set.")
+                    reviewed = dict(
+                        AdSet(fb_adset_id, api=service.api).api_get(
+                            fields=[
+                                "id",
+                                "name",
+                                "campaign_id",
+                                "targeting",
+                                "status",
+                                "optimization_goal",
+                                "promoted_object",
+                                "daily_budget",
+                                "start_time",
+                            ]
+                        )
+                    )
+                    if reviewed["campaign_id"] != campaign.get("fbCampaignId"):
+                        raise CampaignValidationError(
+                            "Existing ad set belongs to another campaign."
+                        )
+                else:
+                    reviewed = _validate_new_adset(raw_item, campaign, account)
+                reviewed_with_id = {**reviewed, "local_id": local_id}
+                adsets_review.append(reviewed_with_id)
+                adsets_by_id[local_id] = reviewed_with_id
+            adset_review = adsets_review[0]
+        elif adset.get("isExisting"):
+            fb_adset_id = str(adset.get("fbAdsetId") or "")
+            if not re.fullmatch(r"[0-9]+", fb_adset_id):
+                raise CampaignValidationError("Select a valid existing ad set.")
             adset_review = dict(
-                AdSet(adset.get("fbAdsetId"), api=service.api).api_get(
+                AdSet(fb_adset_id, api=service.api).api_get(
                     fields=[
                         "id",
                         "name",
@@ -424,37 +517,7 @@ def preflight(
                     "Existing ad set belongs to another campaign."
                 )
         else:
-            if not adset.get("name", "").strip():
-                raise CampaignValidationError("Ad Set Name is required.")
-            validate_objective(
-                campaign["objective"],
-                adset.get("optimizationGoal"),
-                adset.get("conversionEvent"),
-            )
-            adset.update(
-                objective=campaign["objective"],
-                campaign_id=campaign.get("fbCampaignId") or "<new campaign>",
-                budgetType=campaign["budgetType"],
-            )
-            if campaign["budgetType"] == "CBO":
-                adset.update(
-                    bidStrategy=campaign.get("bidStrategy"),
-                    bidAmount=campaign.get("bidAmount"),
-                )
-            adset_review = adset_params(
-                {**adset, "status": "PAUSED"}, account.get("timezone_name")
-            )
-            minimum = int(account.get("min_daily_budget") or 1)
-            if adset_review.get("daily_budget", minimum) < minimum:
-                raise CampaignValidationError(
-                    "Daily budget is below the ad account minimum."
-                )
-            if not adset_review["targeting"].get("geo_locations"):
-                raise CampaignValidationError("Include at least one location.")
-            if not adset_review.get("start_time") or datetime.fromisoformat(
-                adset_review["start_time"].replace("Z", "+00:00")
-            ) <= datetime.now(timezone.utc):
-                raise CampaignValidationError("Start time must be in the future.")
+            adset_review = _validate_new_adset(adset, campaign, account)
         page_id = creative.get("pageId")
         if not page_id or page_id not in {
             item["id"] for item in service.get_pages(payload.ad_account_id)
@@ -474,50 +537,112 @@ def preflight(
         if url.scheme not in ("http", "https") or not url.netloc:
             raise CampaignValidationError("A valid Website URL is required.")
         PreferenceRequest(urlParameters=creative.get("urlParameters", ""))
+        groups_by_id = {
+            str(group.get("id")): group
+            for group in (creative.get("adGroups") or [])
+            if isinstance(group, dict) and group.get("id")
+        }
+        is_manual_groups = creative.get("groupMode") == "manual"
         ads = []
         for ad in payload.adsData:
-            if not ad.get("name", "").strip():
+            if not isinstance(ad.get("name"), str) or not ad["name"].strip():
                 raise CampaignValidationError("Every ad needs a name.")
+            group_id = ad.get("adGroupId")
+            target_adset = None
+            if adsets_review is not None:
+                if not group_id or str(group_id) not in adsets_by_id:
+                    raise CampaignValidationError(
+                        "Each ad must belong to a valid ad group."
+                    )
+                target_adset = adsets_by_id[str(group_id)]
+            group_creative = groups_by_id.get(str(group_id)) if group_id else None
+            if adsets_review is not None and is_manual_groups:
+                if not group_creative:
+                    raise CampaignValidationError(
+                        "Ad variant references a missing ad group."
+                    )
+                headlines_source = group_creative.get("headlines")
+                bodies_source = group_creative.get("bodies")
+                creatives_source = group_creative.get("creatives")
+                description_value = group_creative.get("description", "")
+            else:
+                if (
+                    adsets_review is not None
+                    and group_creative
+                    and isinstance(group_creative.get("creativeIds"), list)
+                    and ad.get("creativeId") not in group_creative["creativeIds"]
+                ):
+                    raise CampaignValidationError(
+                        "Ad creative does not belong to the assigned ad group."
+                    )
+                headlines_source = creative.get("headlines")
+                bodies_source = creative.get("bodies")
+                creatives_source = creative.get("creatives")
+                description_value = creative.get("description", "")
+            headline_index = ad.get("headlineIndex")
+            body_index = ad.get("bodyIndex")
+            if (
+                not isinstance(headlines_source, list)
+                or not isinstance(bodies_source, list)
+                or not isinstance(creatives_source, list)
+                or type(headline_index) is not int
+                or type(body_index) is not int
+                or headline_index < 0
+                or body_index < 0
+            ):
+                raise CampaignValidationError(
+                    "Ad variant references missing media or copy."
+                )
             try:
                 headline, body = (
-                    creative["headlines"][ad["headlineIndex"]],
-                    creative["bodies"][ad["bodyIndex"]],
+                    headlines_source[headline_index],
+                    bodies_source[body_index],
                 )
                 media = next(
                     item
-                    for item in creative["creatives"]
-                    if item["id"] == ad["creativeId"]
+                    for item in creatives_source
+                    if isinstance(item, dict) and item.get("id") == ad.get("creativeId")
                 )
             except (KeyError, IndexError, StopIteration):
                 raise CampaignValidationError(
                     "Ad variant references missing media or copy."
                 )
-            if not headline.strip() or not body.strip():
+            if (
+                not isinstance(headline, str)
+                or not isinstance(body, str)
+                or not headline.strip()
+                or not body.strip()
+            ):
                 raise CampaignValidationError(
                     "Each ad requires a nonempty headline and primary text."
                 )
-            ads.append(
-                {
-                    "name": ad["name"],
-                    "status": "PAUSED",
-                    "page_id": page_id,
-                    "instagram_user_id": instagram_id,
-                    "media": media.get("name"),
-                    "media_type": media.get("mediaType", "image"),
-                    "headline": headline,
-                    "primary_text": body,
-                    "description": creative.get("description", ""),
-                    "cta": creative.get("cta", "LEARN_MORE"),
-                    "website_url": creative["websiteUrl"],
-                    "url_tags": creative.get("urlParameters", ""),
-                }
-            )
-        return {
+            ad_review = {
+                "name": ad["name"],
+                "status": "PAUSED",
+                "page_id": page_id,
+                "instagram_user_id": instagram_id,
+                "media": media.get("name"),
+                "media_type": media.get("mediaType", "image"),
+                "headline": headline,
+                "primary_text": body,
+                "description": description_value,
+                "cta": creative.get("cta", "LEARN_MORE"),
+                "website_url": creative["websiteUrl"],
+                "url_tags": creative.get("urlParameters", ""),
+            }
+            if target_adset is not None:
+                ad_review["adset_name"] = target_adset["name"]
+                ad_review["adset_local_id"] = target_adset["local_id"]
+            ads.append(ad_review)
+        response_payload = {
             "account": account,
             "campaign": campaign_review,
             "adset": adset_review,
             "ads": ads,
         }
+        if adsets_review is not None:
+            response_payload["adsets"] = adsets_review
+        return response_payload
     except CampaignValidationError as error:
         _capture(error, "campaign_settings.preflight")
         return failure(400, "INVALID_CAMPAIGN", error.user_message)

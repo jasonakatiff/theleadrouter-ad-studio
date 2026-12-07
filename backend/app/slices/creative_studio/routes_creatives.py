@@ -6,12 +6,14 @@ import sys
 from typing import Annotated, Any, Literal, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from sqlalchemy import func, select
 
 from app.core.deps import require_permission
+from app.core.rate_limit import limiter
 from app.creatives.analysis import MODEL, analyze_media, failure_message
-from app.creatives.schemas import CreativeMetadata, MetadataEdit
+from app.creatives.grouping import suggest_creative_groups
+from app.creatives.schemas import CreativeGroupRequest, CreativeMetadata, MetadataEdit
 from app.slices.delivery import DeliveryRoute, page, problem
 from app.slices.platform import User
 from app.slices.workspace_deps import WorkspaceContext, get_workspace_context
@@ -241,6 +243,50 @@ def register(
         problem(409, "ARCHIVED", "This creative was archived")
     ctx.db.commit()
     return asset_json(ctx.db, asset, user)
+
+
+@creatives_router.post("/group-suggestions")
+@limiter.limit("10/minute")
+def group_suggestions(
+    request: Request,
+    payload: CreativeGroupRequest,
+    user: User = Depends(require_permission("campaigns:write")),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    rows = ctx.db.scalars(
+        with_workspace(
+            select(CreativeAsset).where(
+                CreativeAsset.id.in_(payload.creative_ids),
+                CreativeAsset.archived_at.is_(None),
+            ),
+            ctx.workspace_id,
+            CreativeAsset,
+        )
+    ).all()
+    by_id = {asset.id: asset for asset in rows}
+    missing = [cid for cid in payload.creative_ids if cid not in by_id]
+    if missing:
+        problem(
+            404,
+            "NOT_FOUND",
+            "One or more selected creatives could not be found",
+        )
+    ordered_assets = [by_id[cid] for cid in payload.creative_ids]
+    suggest_fn = _shim(
+        "app.creatives.api", "suggest_creative_groups", suggest_creative_groups
+    )
+    capture_fn = _shim("app.creatives.api", "capture_exception", capture_exception)
+    try:
+        groups = suggest_fn(
+            ordered_assets,
+            group_count=payload.group_count,
+            max_per_group=payload.max_per_group,
+            base_name=payload.base_name,
+        )
+    except Exception as error:
+        capture_fn(error, "creatives.group_suggestions")
+        problem(502, "GROUPING_FAILED", failure_message(error))
+    return {"groups": groups, "model": MODEL}
 
 
 @creatives_router.get("/{asset_id}")

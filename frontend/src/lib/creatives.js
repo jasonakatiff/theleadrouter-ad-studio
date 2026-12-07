@@ -45,3 +45,10 @@ export async function readyCreative(creative) {
     if (asset.analysis_status !== 'ready') asset = await creativeRequest(`/${asset.id}/analyze`, { method: 'POST' });
     return campaignCreative(asset);
 }
+
+export async function suggestCreativeGroups({ creativeIds, groupCount = null, maxPerGroup = null, baseName = '' }) {
+    const body = { creative_ids: creativeIds, base_name: baseName };
+    if (groupCount != null) body.group_count = groupCount;
+    else if (maxPerGroup != null) body.max_per_group = maxPerGroup;
+    return creativeRequest('/group-suggestions', { method: 'POST', body });
+}
