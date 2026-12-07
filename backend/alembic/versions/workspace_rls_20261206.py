@@ -219,10 +219,36 @@ def downgrade():
         bind.execute(text(f'DROP POLICY IF EXISTS system_maintenance ON "{tbl}"'))
         bind.execute(text(f'ALTER TABLE "{tbl}" NO FORCE ROW LEVEL SECURITY'))
         bind.execute(text(f'ALTER TABLE "{tbl}" DISABLE ROW LEVEL SECURITY'))
-    for tbl, _old_cols, constraint_name, _new_cols in WORKSPACE_SCOPED_UNIQUES:
+    for tbl, old_cols, constraint_name, _new_cols in WORKSPACE_SCOPED_UNIQUES:
         if tbl not in existing_tables:
             continue
         bind.execute(text(f'ALTER TABLE "{tbl}" DROP CONSTRAINT IF EXISTS "{constraint_name}"'))
+        if constraint_name in {
+            "uq_plugin_release",
+            "uq_delivery_submission",
+            "uq_managed_facebook_ad",
+            "uq_delivery_sync",
+        }:
+            cols_sql = ", ".join(old_cols)
+            bind.execute(
+                text(
+                    f'ALTER TABLE "{tbl}" ADD CONSTRAINT "{constraint_name}" UNIQUE ({cols_sql})'
+                )
+            )
+        elif tbl == "leadrouter_connections":
+            bind.execute(
+                text(
+                    'ALTER TABLE "leadrouter_connections" '
+                    'ADD CONSTRAINT "leadrouter_connections_user_id_key" UNIQUE (user_id)'
+                )
+            )
+        elif len(old_cols) == 1:
+            col_sql = old_cols[0]
+            idx_name = f"ix_{tbl}_{col_sql}"
+            bind.execute(text(f'DROP INDEX IF EXISTS "{idx_name}"'))
+            bind.execute(
+                text(f'CREATE UNIQUE INDEX IF NOT EXISTS "{idx_name}" ON "{tbl}" ({col_sql})')
+            )
     for tbl in ADDITIVE_WORKSPACE_TABLES:
         if tbl not in existing_tables:
             continue

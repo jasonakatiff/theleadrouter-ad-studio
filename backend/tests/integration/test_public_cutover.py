@@ -66,3 +66,54 @@ def test_released_schema_upgrade_preserves_existing_records(baseline, revision):
             assert connection.execute(text("SELECT encrypted_key FROM provider_connections WHERE provider='fal'")).scalar_one() == "test-provider-ciphertext"
             assert connection.execute(text("SELECT count(*) FROM creative_assets WHERE generated_ad_id='test-ad'")).scalar_one() == 1
     engine.dispose()
+
+
+def test_workspace_rls_downgrade_restores_legacy_unique_constraints_and_reupgrades():
+    backend = Path(__file__).resolve().parents[2]
+    url = os.environ["TEST_CUTOVER_UPGRADE_URL"]
+    engine = create_engine(url)
+    assert engine.url.host in {"localhost", "127.0.0.1"}
+    assert engine.url.database.startswith("test_")
+    fixture = backend / "tests/integration/fixtures/cutover/hosted.sql"
+
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+        connection.exec_driver_sql(fixture.read_text())
+        connection.execute(
+            text(
+                "INSERT INTO users (id,email,name,hashed_password,is_active,is_superuser) "
+                "VALUES ('test-dg-owner','test-dg@example.com','test-dg','test-hash',true,true)"
+            )
+        )
+        config = Config(str(backend / "alembic.ini"))
+        config.set_main_option("script_location", str(backend / "alembic"))
+        config.attributes["connection"] = connection
+        command.stamp(config, "analytics_20260911")
+        command.upgrade(config, "workspace_rls_20261206")
+        command.downgrade(config, "feedback_mirror_20261029")
+
+        # Legacy ON CONFLICT ON CONSTRAINT uq_delivery_sync must remain valid after downgrade
+        connection.execute(
+            text(
+                "INSERT INTO delivery_syncs (id, owner_id, account_id, kind) "
+                "VALUES ('test-sync-1', 'test-dg-owner', 'act_111', 'status') "
+                "ON CONFLICT ON CONSTRAINT uq_delivery_sync DO NOTHING"
+            )
+        )
+        inspector = inspect(connection)
+        for tbl, cname in (
+            ("delivery_syncs", "uq_delivery_sync"),
+            ("delivery_jobs", "uq_delivery_submission"),
+            ("managed_ads", "uq_managed_facebook_ad"),
+            ("plugin_installations", "uq_plugin_release"),
+        ):
+            uc_names = {uc["name"] for uc in inspector.get_unique_constraints(tbl)}
+            assert cname in uc_names, f"{tbl} missing {cname} after downgrade: {uc_names}"
+
+        vert_indexes = {idx["name"]: idx["unique"] for idx in inspector.get_indexes("verticals")}
+        assert vert_indexes.get("ix_verticals_name") is True
+
+        # Re-upgrade back to head must succeed cleanly
+        command.upgrade(config, "workspace_rls_20261206")
+    engine.dispose()
