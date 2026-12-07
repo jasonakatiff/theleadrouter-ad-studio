@@ -11,4 +11,4 @@
 - Decoupled background `DeliveryWorkers` from `backend/app/main.py` web startup into `backend/app/sync_worker.py` and removed unused browser dependencies (`@google/generative-ai`, `@supabase/supabase-js`, `cors`, `dotenv`).
 
 Plan: docs/plans/monorepo-slices-phase-0.md
-Tests: 908 passing, 0 failing
+Tests: 912 passing, 0 failing
