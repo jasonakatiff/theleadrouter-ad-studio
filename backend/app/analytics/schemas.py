@@ -22,9 +22,23 @@ class SourceConfig(BaseModel):
         return self
 
 
+PatternMetric = Literal[
+    "cpa",
+    "roas",
+    "ctr",
+    "outbound_ctr",
+    "hook_rate",
+    "hold_rate",
+    "cvr",
+    "engagement_rate",
+    "spend_share",
+    "cpm",
+]
+
+
 class PatternConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    metric: Literal["cpa", "roas", "ctr"] = "cpa"
+    metric: PatternMetric = "cpa"
     days: int = Field(28, ge=7, le=90)
     maturity_days: int = Field(2, ge=0, le=30)
     min_impressions: int = Field(1000, ge=100, le=10000000)

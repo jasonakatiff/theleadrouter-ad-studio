@@ -26,6 +26,7 @@ from app.analytics.models import (
 from app.analytics.schemas import (
     SourceConfig,
     PatternConfig,
+    PatternMetric,
     SourceCreate,
     SourceEdit,
     CreativeLink,
@@ -503,7 +504,7 @@ def link_creative(
 def patterns(
     platform: Optional[Literal["meta", "google", "tiktok"]] = None,
     account_id: Optional[str] = Query(None, max_length=80),
-    metric: Optional[Literal["cpa", "roas", "ctr"]] = None,
+    metric: Optional[PatternMetric] = None,
     days: Optional[int] = Query(None, ge=7, le=90),
     all_users: bool = False,
     db: Session = Depends(get_db),

@@ -23,6 +23,100 @@ def action_value(values, event):
     return str(decimal_value(found[0] if found else "0"))
 
 
+def _safe_action_sum(values, allowed_types=None):
+    if not isinstance(values, list):
+        return None
+    total = Decimal(0)
+    matched = False
+    for entry in values:
+        if not isinstance(entry, dict):
+            continue
+        action_type = entry.get("action_type")
+        if allowed_types is not None and action_type not in allowed_types:
+            continue
+        try:
+            total += decimal_value(entry.get("value", "0"))
+            matched = True
+        except ValueError:
+            continue
+    return str(total) if matched or allowed_types is None else "0"
+
+
+def _ranking_value(extra, field):
+    value = extra.get(field)
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned or cleaned.upper() == "UNKNOWN":
+        return None
+    return cleaned
+
+
+def extract_meta_funnel_metrics(actions, extra_metrics):
+    extra = extra_metrics if isinstance(extra_metrics, dict) else {}
+    action_list = actions if isinstance(actions, list) else []
+
+    if "outbound_clicks" in extra:
+        outbound_clicks = _safe_action_sum(extra.get("outbound_clicks"), {"outbound_click"})
+    else:
+        outbound_clicks = _safe_action_sum(action_list, {"link_click"})
+
+    video_3s_views = _safe_action_sum(action_list, {"video_view"})
+    thruplays = (
+        _safe_action_sum(extra.get("video_thruplay_watched_actions"))
+        if "video_thruplay_watched_actions" in extra
+        else None
+    )
+
+    post_eng = _safe_action_sum(action_list, {"post_engagement"})
+    if post_eng and Decimal(post_eng) > 0:
+        engagements = post_eng
+    else:
+        engagements = _safe_action_sum(
+            action_list, {"post_reaction", "comment", "post", "post_save"}
+        )
+
+    return {
+        "outbound_clicks": outbound_clicks,
+        "video_3s_views": video_3s_views,
+        "thruplays": thruplays,
+        "engagements": engagements,
+        "video_p25": (
+            _safe_action_sum(extra.get("video_p25_watched_actions"))
+            if "video_p25_watched_actions" in extra
+            else None
+        ),
+        "video_p50": (
+            _safe_action_sum(extra.get("video_p50_watched_actions"))
+            if "video_p50_watched_actions" in extra
+            else None
+        ),
+        "video_p75": (
+            _safe_action_sum(extra.get("video_p75_watched_actions"))
+            if "video_p75_watched_actions" in extra
+            else None
+        ),
+        "video_p95": (
+            _safe_action_sum(extra.get("video_p95_watched_actions"))
+            if "video_p95_watched_actions" in extra
+            else None
+        ),
+        "video_p100": (
+            _safe_action_sum(extra.get("video_p100_watched_actions"))
+            if "video_p100_watched_actions" in extra
+            else None
+        ),
+        "video_avg_watch_seconds": (
+            _safe_action_sum(extra.get("video_avg_time_watched_actions"))
+            if "video_avg_time_watched_actions" in extra
+            else None
+        ),
+        "quality_ranking": _ranking_value(extra, "quality_ranking"),
+        "engagement_rate_ranking": _ranking_value(extra, "engagement_rate_ranking"),
+        "conversion_rate_ranking": _ranking_value(extra, "conversion_rate_ranking"),
+    }
+
+
 def observations(db, user, options, platform=None, account_id=None, all_users=False):
     since = (
         datetime.now(timezone.utc)
@@ -100,6 +194,7 @@ def observations(db, user, options, platform=None, account_id=None, all_users=Fa
                 config.MAX_ANALYSIS_ROWS + 1
             )
         ):
+            funnel = extract_meta_funnel_metrics(insight.actions, insight.extra_metrics)
             rows.append(
                 dict(
                     id=insight.id,
@@ -129,6 +224,7 @@ def observations(db, user, options, platform=None, account_id=None, all_users=Fa
                     conversion_value=action_value(
                         insight.action_values, options.meta_conversion_event
                     ),
+                    **funnel,
                     imported_at=insight.imported_at.isoformat(),
                 )
             )
