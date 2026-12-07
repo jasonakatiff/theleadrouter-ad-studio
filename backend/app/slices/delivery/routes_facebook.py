@@ -16,7 +16,7 @@ from app.core.oauth_state import (
     create_oauth_state,
     get_oauth_state_cookie_name,
     set_oauth_state_cookie,
-    verify_oauth_state,
+    verify_oauth_state_with_workspace,
 )
 from app.core.token_encryption import encrypt_token
 from app.database import get_db
@@ -38,7 +38,12 @@ from app.services.meta_ads_oauth import (
 from app.services.meta_connection import personal_meta_connection, resolve_meta_connection
 from app.slices.connections import MetaAdsConnection
 from app.slices.platform import User
-from app.slices.workspace_deps import WorkspaceContext, get_workspace_context
+from app.slices.rls import clear_rls_context
+from app.slices.workspace_deps import (
+    WorkspaceContext,
+    get_workspace_context,
+    resolve_and_activate_workspace,
+)
 from app.slices.workspace_scope import require_workspace_id, with_workspace
 from app.telemetry.runtime import capture_exception
 from .models import FacebookAd, FacebookAdSet, FacebookCampaign, ManagedAd
@@ -109,11 +114,10 @@ def _require_meta_configured() -> None:
 
 
 def get_facebook_service(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     try:
-        return resolve_facebook_service(db, current_user.id)
+        return resolve_facebook_service(ctx.db, getattr(ctx.user, "id"))
     except FacebookConnectionError as exc:
         _capture(exc, "facebook.get_facebook_service")
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -126,11 +130,13 @@ def get_facebook_service(
 async def start_meta_oauth(
     request: Request,
     response: Response,
-    current_user: User = Depends(get_current_active_user),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     _require_meta_configured()
     cfg = _settings()
-    state_token = create_oauth_state(current_user.id, PROVIDER)
+    state_token = create_oauth_state(
+        getattr(ctx.user, "id"), PROVIDER, workspace_id=ctx.workspace_id
+    )
     set_oauth_state_cookie(response, state_token, secure=request.url.scheme == "https")
     return {
         "oauth_url": build_oauth_url(
@@ -146,6 +152,7 @@ async def meta_oauth_callback(
     state: Optional[str] = None,
     error: Optional[str] = None,
     error_description: Optional[str] = None,
+    x_workspace_id: Optional[str] = Header(default=None, alias="X-Workspace-ID"),
     db: Session = Depends(get_db),
 ):
     if error:
@@ -166,7 +173,7 @@ async def meta_oauth_callback(
         )
     cfg = _settings()
     try:
-        user_id = verify_oauth_state(state, PROVIDER)
+        user_id, state_ws_id = verify_oauth_state_with_workspace(state, PROVIDER)
         token_data = await exchange_code(
             code,
             cfg.FACEBOOK_APP_ID,
@@ -182,41 +189,54 @@ async def meta_oauth_callback(
             status_code=400, detail="No Meta ad accounts are available for this login."
         )
 
-    encrypted_token = encrypt_token(token_data["access_token"])
-    expires_in = token_data.get("expires_in")
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        if isinstance(expires_in, (int, float))
-        else None
-    )
-    select_required = len(accounts) > 1
-    db.query(MetaAdsConnection).filter(MetaAdsConnection.user_id == user_id).update(
-        {MetaAdsConnection.is_active: False}, synchronize_session="fetch"
-    )
-    for account in accounts:
-        account_id = str(account.get("id") or "")
-        if not account_id:
-            continue
-        connection = (
-            db.query(MetaAdsConnection)
-            .filter(
-                MetaAdsConnection.user_id == user_id,
-                MetaAdsConnection.ad_account_id == account_id,
-            )
-            .first()
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Resource not found.")
+    cb_ctx = resolve_and_activate_workspace(db, user, x_workspace_id or state_ws_id)
+    ws_id = require_workspace_id(cb_ctx.workspace_id)
+    try:
+        encrypted_token = encrypt_token(token_data["access_token"])
+        expires_in = token_data.get("expires_in")
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+            if isinstance(expires_in, (int, float))
+            else None
         )
-        if not connection:
-            connection = MetaAdsConnection(
-                user_id=user_id,
-                ad_account_id=account_id,
-                encrypted_access_token=encrypted_token,
+        select_required = len(accounts) > 1
+        with_workspace(
+            db.query(MetaAdsConnection), ws_id, MetaAdsConnection
+        ).filter(MetaAdsConnection.user_id == user_id).update(
+            {MetaAdsConnection.is_active: False}, synchronize_session="fetch"
+        )
+        for account in accounts:
+            account_id = str(account.get("id") or "")
+            if not account_id:
+                continue
+            connection = (
+                with_workspace(
+                    db.query(MetaAdsConnection), ws_id, MetaAdsConnection
+                )
+                .filter(
+                    MetaAdsConnection.user_id == user_id,
+                    MetaAdsConnection.ad_account_id == account_id,
+                )
+                .first()
             )
-            db.add(connection)
-        connection.account_name = account.get("name")
-        connection.encrypted_access_token = encrypted_token
-        connection.access_token_expires_at = expires_at
-        connection.is_active = not select_required
-    db.commit()
+            if not connection:
+                connection = MetaAdsConnection(
+                    workspace_id=ws_id,
+                    user_id=user_id,
+                    ad_account_id=account_id,
+                    encrypted_access_token=encrypted_token,
+                )
+                db.add(connection)
+            connection.account_name = account.get("name")
+            connection.encrypted_access_token = encrypted_token
+            connection.access_token_expires_at = expires_at
+            connection.is_active = not select_required
+        db.commit()
+    finally:
+        clear_rls_context(db)
 
     query_suffix = "select=1" if select_required else "connected=1"
     return RedirectResponse(
@@ -226,21 +246,22 @@ async def meta_oauth_callback(
 
 @facebook_router.get("/connection")
 def meta_connection_status(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    public, _token = resolve_meta_connection(db, current_user.id)
+    public, _token = resolve_meta_connection(
+        ctx.db, getattr(ctx.user, "id"), workspace_id=ctx.workspace_id
+    )
     return {**public, "oauth_available": _settings().facebook_ads_enabled}
 
 
 @facebook_router.get("/connections")
 def meta_connections(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
+    ws_id = require_workspace_id(ctx.workspace_id)
     connections = (
-        db.query(MetaAdsConnection)
-        .filter(MetaAdsConnection.user_id == current_user.id)
+        with_workspace(ctx.db.query(MetaAdsConnection), ws_id, MetaAdsConnection)
+        .filter(MetaAdsConnection.user_id == getattr(ctx.user, "id"))
         .order_by(MetaAdsConnection.ad_account_id)
         .all()
     )
@@ -259,18 +280,19 @@ def meta_connections(
 @facebook_router.post("/connection/select")
 def select_meta_connection(
     body: SelectMetaAccountRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
+    ws_id = require_workspace_id(ctx.workspace_id)
+    user_id = getattr(ctx.user, "id")
     account_id = (
         body.ad_account_id
         if body.ad_account_id.startswith("act_")
         else f"act_{body.ad_account_id}"
     )
     connection = (
-        db.query(MetaAdsConnection)
+        with_workspace(ctx.db.query(MetaAdsConnection), ws_id, MetaAdsConnection)
         .filter(
-            MetaAdsConnection.user_id == current_user.id,
+            MetaAdsConnection.user_id == user_id,
             MetaAdsConnection.ad_account_id == account_id,
         )
         .first()
@@ -285,23 +307,23 @@ def select_meta_connection(
             status_code=409 if public["state"] == "expired" else 503,
             detail=public["error"]["message"],
         )
-    db.query(MetaAdsConnection).filter(
-        MetaAdsConnection.user_id == current_user.id
+    with_workspace(ctx.db.query(MetaAdsConnection), ws_id, MetaAdsConnection).filter(
+        MetaAdsConnection.user_id == user_id
     ).update({MetaAdsConnection.is_active: False}, synchronize_session="fetch")
     connection.is_active = True
-    db.commit()
-    return meta_connection_status(db, current_user)
+    ctx.db.commit()
+    return meta_connection_status(ctx)
 
 
 @facebook_router.delete("/connection")
 def disconnect_meta_connection(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    db.query(MetaAdsConnection).filter(
-        MetaAdsConnection.user_id == current_user.id
+    ws_id = require_workspace_id(ctx.workspace_id)
+    with_workspace(ctx.db.query(MetaAdsConnection), ws_id, MetaAdsConnection).filter(
+        MetaAdsConnection.user_id == getattr(ctx.user, "id")
     ).update({MetaAdsConnection.is_active: False}, synchronize_session="fetch")
-    db.commit()
+    ctx.db.commit()
     return {"message": "Disconnected"}
 
 

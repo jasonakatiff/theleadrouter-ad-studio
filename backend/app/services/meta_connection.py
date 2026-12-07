@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from app.core.token_encryption import decrypt_token
 from app.models import MetaAdsConnection
+from app.slices.workspace_scope import with_workspace
 
 
 def _utc(value):
@@ -60,9 +61,14 @@ def personal_meta_connection(connection):
     return public, token
 
 
-def resolve_meta_connection(db, user_id):
+def resolve_meta_connection(db, user_id, workspace_id=None):
     """Return public status and a private token separately; never call Meta here."""
+    active_ws = workspace_id or (
+        db.info.get("_adstudio_rls_workspace_id") if hasattr(db, "info") else None
+    )
     owned = db.query(MetaAdsConnection).filter(MetaAdsConnection.user_id == user_id)
+    if active_ws:
+        owned = with_workspace(owned, active_ws, MetaAdsConnection)
     selected = owned.filter(MetaAdsConnection.is_active.is_(True)).first()
     if selected:
         return personal_meta_connection(selected)

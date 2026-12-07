@@ -470,3 +470,103 @@ def test_google_and_tiktok_connections_enforce_workspace_rls_and_service_contrac
                 if row is not None:
                     db_global.delete(row)
                     db_global.commit()
+
+
+def test_oauth_callbacks_persist_to_initiating_workspace_without_redirect_headers(
+    rls_env, monkeypatch
+):
+    from unittest.mock import AsyncMock
+    from urllib.parse import parse_qs, urlsplit as split_url
+    from app.core.config import settings
+    from app.slices.connections import google_ads_router, tiktok_ads_router
+    from app.slices.delivery import facebook_module as routes_facebook
+
+    client = rls_env["client"]
+    alpha_ws_headers = rls_env["alpha_headers_ws_alpha"]
+    alpha_beta_headers = rls_env["alpha_headers_ws_beta"]
+    alpha_default_headers = {"Authorization": alpha_ws_headers["Authorization"]}
+
+    monkeypatch.setattr(settings, "GOOGLE_ADS_CLIENT_ID", "test-google-client")
+    monkeypatch.setattr(settings, "GOOGLE_ADS_CLIENT_SECRET", "test-google-secret")
+    monkeypatch.setattr(settings, "GOOGLE_ADS_DEVELOPER_TOKEN", "test-google-dev")
+    monkeypatch.setattr(settings, "TIKTOK_ADS_APP_ID", "test-tiktok-app")
+    monkeypatch.setattr(settings, "TIKTOK_ADS_APP_SECRET", "test-tiktok-secret")
+    monkeypatch.setattr(settings, "FACEBOOK_APP_ID", "test-fb-app")
+    monkeypatch.setattr(settings, "FACEBOOK_APP_SECRET", "test-fb-secret")
+    monkeypatch.setattr(
+        settings,
+        "FACEBOOK_OAUTH_REDIRECT_URI",
+        "http://localhost:8000/api/v1/facebook/oauth/callback",
+    )
+
+    monkeypatch.setattr(
+        google_ads_router,
+        "exchange_code_for_tokens",
+        AsyncMock(return_value={"access_token": "test-ga-access", "refresh_token": "test-ga-refresh"}),
+    )
+    monkeypatch.setattr(
+        google_ads_router,
+        "list_accessible_customers",
+        AsyncMock(return_value=["2223334444"]),
+    )
+    monkeypatch.setattr(
+        tiktok_ads_router,
+        "exchange_code_for_tokens",
+        AsyncMock(
+            return_value={
+                "access_token": "test-tt-access",
+                "refresh_token": "test-tt-refresh",
+                "advertiser_ids": ["777888999"],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        routes_facebook,
+        "exchange_code",
+        AsyncMock(return_value={"access_token": "test-fb-access", "expires_in": 3600}),
+    )
+    monkeypatch.setattr(
+        routes_facebook,
+        "list_ad_accounts",
+        AsyncMock(return_value=[{"id": "act_555666", "name": "test-Alpha Meta"}]),
+    )
+
+    # 1. CORS preflight must permit X-Workspace-ID for cross-origin browser clients
+    preflight = client.options(
+        "/api/v1/brands/",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Authorization, X-Workspace-ID",
+        },
+    )
+    assert preflight.status_code == 200, preflight.text
+    assert "x-workspace-id" in preflight.headers.get("access-control-allow-headers", "").lower()
+
+    # 2. Start OAuth in ws_alpha, complete top-level browser redirect WITHOUT X-Workspace-ID
+    for start_path, cb_path, code_param in (
+        ("/api/v1/google-ads/oauth/start", "/api/v1/google-ads/oauth/callback", "code"),
+        ("/api/v1/tiktok-ads/oauth/start", "/api/v1/tiktok-ads/oauth/callback", "auth_code"),
+        ("/api/v1/facebook/oauth/start", "/api/v1/facebook/oauth/callback", "code"),
+    ):
+        start_res = client.get(start_path, headers=alpha_ws_headers)
+        assert start_res.status_code == 200, (start_path, start_res.text)
+        oauth_url = start_res.json()["oauth_url"]
+        state = parse_qs(split_url(oauth_url).query)["state"][0]
+        client.cookies.set("oauth_state", state)
+        cb_res = client.get(
+            cb_path,
+            params={code_param: "test-oauth-code", "state": state},
+            follow_redirects=False,
+        )
+        assert cb_res.status_code in (302, 307), (cb_path, cb_res.status_code, cb_res.text)
+
+    # 3. Initiating workspace ws_alpha sees all 3 connections; ws_beta and default see none
+    for status_path in (
+        "/api/v1/google-ads/connection",
+        "/api/v1/tiktok-ads/connection",
+        "/api/v1/facebook/connection",
+    ):
+        assert client.get(status_path, headers=alpha_ws_headers).json()["connected"] is True, status_path
+        assert client.get(status_path, headers=alpha_beta_headers).json()["connected"] is False, status_path
+        assert client.get(status_path, headers=alpha_default_headers).json()["connected"] is False, status_path

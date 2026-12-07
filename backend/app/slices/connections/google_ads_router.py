@@ -16,7 +16,7 @@ from app.core.oauth_state import (
     create_oauth_state,
     get_oauth_state_cookie_name,
     set_oauth_state_cookie,
-    verify_oauth_state,
+    verify_oauth_state_with_workspace,
 )
 from app.core.token_encryption import decrypt_token, encrypt_token
 from app.database import get_db
@@ -96,7 +96,7 @@ async def start_oauth(
     """Return the Google consent-screen URL for authenticated browser navigation."""
     _require_configured()
     user_id = getattr(ctx.user, "id")
-    state = create_oauth_state(user_id, PROVIDER)
+    state = create_oauth_state(user_id, PROVIDER, workspace_id=ctx.workspace_id)
     set_oauth_state_cookie(response, state, secure=request.url.scheme == "https")
     return {
         "oauth_url": build_oauth_url(
@@ -134,7 +134,7 @@ async def oauth_callback(
         )
 
     try:
-        user_id = verify_oauth_state(state, PROVIDER)
+        user_id, state_ws_id = verify_oauth_state_with_workspace(state, PROVIDER)
     except ValueError as exc:
         capture_exception(exc, "google_ads.oauth_callback")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
@@ -167,7 +167,9 @@ async def oauth_callback(
     if not customer_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No accessible Google Ads accounts found for this login.")
 
-    ws_id = require_workspace_id(resolve_oauth_callback_workspace(db, user_id, x_workspace_id))
+    ws_id = require_workspace_id(
+        resolve_oauth_callback_workspace(db, user_id, x_workspace_id or state_ws_id)
+    )
     normalized_customer_ids = list(dict.fromkeys(normalize_customer_id(value) for value in customer_ids))
     encrypted_refresh_token = encrypt_token(refresh_token)
     encrypted_access_token = encrypt_token(tokens["access_token"])

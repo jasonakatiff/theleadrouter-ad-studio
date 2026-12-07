@@ -16,7 +16,7 @@ from app.core.oauth_state import (
     create_oauth_state,
     get_oauth_state_cookie_name,
     set_oauth_state_cookie,
-    verify_oauth_state,
+    verify_oauth_state_with_workspace,
 )
 from app.core.token_encryption import encrypt_token
 from app.database import get_db
@@ -119,7 +119,9 @@ async def oauth_start(
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     _require_configured()
-    state = create_oauth_state(getattr(ctx.user, "id"), PROVIDER)
+    state = create_oauth_state(
+        getattr(ctx.user, "id"), PROVIDER, workspace_id=ctx.workspace_id
+    )
     set_oauth_state_cookie(response, state, secure=request.url.scheme == "https")
     return {"oauth_url": build_oauth_url(settings.TIKTOK_ADS_OAUTH_REDIRECT_URI, state)}
 
@@ -145,7 +147,7 @@ async def oauth_callback(
     if cookie != state:
         raise HTTPException(status_code=400, detail="OAuth state mismatch between cookie and callback parameter")
     try:
-        user_id = verify_oauth_state(state, PROVIDER)
+        user_id, state_ws_id = verify_oauth_state_with_workspace(state, PROVIDER)
         tokens = await exchange_code_for_tokens(authorization_code)
     except (ValueError, TikTokAdsApiError) as exc:
         capture_exception(exc, "tiktok_ads.oauth_callback")
@@ -158,7 +160,9 @@ async def oauth_callback(
     if not advertiser_ids or not tokens.get("refresh_token") or not tokens.get("access_token"):
         raise HTTPException(status_code=400, detail="TikTok OAuth did not return an advertiser and renewable tokens.")
 
-    ws_id = require_workspace_id(resolve_oauth_callback_workspace(db, user_id, x_workspace_id))
+    ws_id = require_workspace_id(
+        resolve_oauth_callback_workspace(db, user_id, x_workspace_id or state_ws_id)
+    )
     select_required = len(advertiser_ids) > 1
     values = {
         "encrypted_refresh_token": encrypt_token(tokens["refresh_token"]),

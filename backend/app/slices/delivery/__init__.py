@@ -58,6 +58,7 @@ __all__ = [
     "delivery_report_bounds_utc",
     "delivery_router",
     "enqueue_delivery_job",
+    "facebook_module",
     "facebook_router",
     "failure",
     "generate_uuid",
@@ -135,6 +136,11 @@ def __getattr__(name: str) -> Any:
         from . import routes_settings as mod
     elif name in _FACEBOOK_ROUTE_ATTRS:
         from . import routes_facebook as mod
+    elif name == "facebook_module":
+        from . import routes_facebook as mod
+
+        globals()[name] = mod
+        return mod
     else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     value = getattr(mod, name)
