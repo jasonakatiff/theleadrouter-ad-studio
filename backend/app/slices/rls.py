@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from sqlalchemy import event, inspect, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.slices.workspace_scope import require_workspace_id
@@ -222,14 +223,19 @@ def clear_rls_context(session_or_conn: Any) -> None:
         session_or_conn.info.pop("_adstudio_rls_mode", None)
         session_or_conn.info.pop("_adstudio_rls_workspace_id", None)
         session_or_conn.info.pop("_adstudio_rls_applying", None)
-        if (
-            session_or_conn.in_transaction()
-            and getattr(session_or_conn.get_bind().dialect, "name", "") == "postgresql"
-        ):
-            session_or_conn.execute(text("RESET ROLE"))
-            session_or_conn.execute(
-                text("SELECT set_config(:guc, '', true)"), {"guc": RLS_GUC}
-            )
+        if not session_or_conn.in_transaction():
+            return
+        if not session_or_conn.is_active:
+            session_or_conn.rollback()
+            return
+        if getattr(session_or_conn.get_bind().dialect, "name", "") == "postgresql":
+            try:
+                session_or_conn.execute(text("RESET ROLE"))
+                session_or_conn.execute(
+                    text("SELECT set_config(:guc, '', true)"), {"guc": RLS_GUC}
+                )
+            except SQLAlchemyError:
+                session_or_conn.rollback()
 
 
 def audit_database_rls(

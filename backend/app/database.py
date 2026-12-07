@@ -34,5 +34,7 @@ def get_db():
     try:
         yield db
     finally:
-        clear_rls_context(db)
-        db.close()
+        try:
+            clear_rls_context(db)
+        finally:
+            db.close()

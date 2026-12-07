@@ -205,6 +205,29 @@ def test_rls_persists_across_commit_and_non_superuser_login_fails_closed():
         engine.dispose()
 
 
+def test_clear_rls_context_recovers_cleanly_after_aborted_statement():
+    from app.slices.rls import clear_rls_context
+
+    engine = _isolated_engine()
+    SessionFactory = sessionmaker(bind=engine)
+    with engine.begin() as conn:
+        ensure_rls_foundation(conn)
+
+    try:
+        db = SessionFactory()
+        activate_workspace_rls(db, "test-ws-alpha")
+        with pytest.raises(DBAPIError):
+            db.execute(text("SELECT 1 / 0"))
+        assert db.in_transaction() is True
+
+        # Must recover cleanly without InFailedSqlTransaction / PendingRollbackError
+        clear_rls_context(db)
+        assert db.in_transaction() is False
+        db.close()
+    finally:
+        engine.dispose()
+
+
 def test_all_49_workspace_tables_enforce_forced_rls_in_live_postgres():
     from app.database import Base
     import app.models  # noqa: F401
