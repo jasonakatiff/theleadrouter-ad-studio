@@ -124,8 +124,13 @@ def _fetch_meta_rows(
 async def _fetch_google_rows(
     db: Session, user_id: str, date_preset: str
 ) -> List[Dict[str, Any]]:
+    active_ws = (
+        db.info.get("_adstudio_rls_workspace_id") if hasattr(db, "info") else None
+    ) or "default"
     connection = (
-        db.query(GoogleAdsConnection)
+        with_workspace(
+            db.query(GoogleAdsConnection), active_ws, GoogleAdsConnection
+        )
         .filter(
             GoogleAdsConnection.user_id == user_id,
             GoogleAdsConnection.is_active.is_(True),
@@ -156,8 +161,13 @@ async def _fetch_google_rows(
 async def _fetch_tiktok_rows(
     db: Session, user_id: str, date_preset: str
 ) -> List[Dict[str, Any]]:
+    active_ws = (
+        db.info.get("_adstudio_rls_workspace_id") if hasattr(db, "info") else None
+    ) or "default"
     connection = (
-        db.query(TikTokAdsConnection)
+        with_workspace(
+            db.query(TikTokAdsConnection), active_ws, TikTokAdsConnection
+        )
         .filter(
             TikTokAdsConnection.user_id == user_id,
             TikTokAdsConnection.is_active.is_(True),
@@ -248,10 +258,11 @@ overview_router = APIRouter()
 async def get_overview(
     ad_account_id: Optional[str] = None,
     date_preset: str = "last_30d",
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    return await build_overview(db, current_user.id, date_preset, ad_account_id)
+    return await build_overview(
+        ctx.db, getattr(ctx.user, "id"), date_preset, ad_account_id
+    )
 
 
 dashboard_router = APIRouter()
@@ -382,6 +393,7 @@ def safety_policy(_api_key: ApiKey = Depends(require_api_key_scope("ads:read")))
 @bot_router.get("/overview")
 async def read_overview(
     date_preset: str = "last_30d",
+    x_workspace_id: Optional[str] = Header(default=None, alias="X-Workspace-ID"),
     api_key: ApiKey = Depends(require_api_key_scope("ads:read")),
     db: Session = Depends(get_db),
 ):
@@ -390,5 +402,15 @@ async def read_overview(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This API key is not bound to an owner and cannot read Ads Studio performance.",
         )
-    overview_fn = _shim("app.api.v1.bot", "build_overview", build_overview)
-    return await overview_fn(db, api_key.created_by_user_id, date_preset)
+    owner = db.get(User, api_key.created_by_user_id)
+    if owner is None or not owner.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="API key owner is inactive.",
+        )
+    ctx = resolve_and_activate_workspace(db, owner, x_workspace_id)
+    try:
+        overview_fn = _shim("app.api.v1.bot", "build_overview", build_overview)
+        return await overview_fn(ctx.db, api_key.created_by_user_id, date_preset)
+    finally:
+        clear_rls_context(db)

@@ -414,3 +414,112 @@ def test_analytics_worker_propagates_workspace_id_across_discovery_and_import(an
             ).scalar_one()
             assert default_leaks == 0, f"{tbl} leaked {default_leaks} worker rows into default workspace"
             assert alpha_rows == 1, f"{tbl} missing worker row in {ws_alpha}"
+
+
+def test_overview_and_bot_overview_isolate_connections_by_workspace(
+    analytics_rls_env, monkeypatch
+):
+    import secrets
+    from unittest.mock import AsyncMock
+    from app.core.deps import _hash_api_key
+    from app.core.token_encryption import encrypt_token
+    from app.models import ApiKey
+    from app.slices.analytics import overview_module
+
+    client = analytics_rls_env["client"]
+    alpha_headers = analytics_rls_env["alpha_headers"]
+    beta_headers = analytics_rls_env["beta_headers"]
+    default_headers = {"Authorization": alpha_headers["Authorization"]}
+    ws_alpha = analytics_rls_env["ws_alpha"]
+    user_id = analytics_rls_env["user_id"]
+    suffix = analytics_rls_env["suffix"]
+    session_factory = analytics_rls_env["session_factory"]
+    engine = session_factory.kw["bind"]
+
+    raw_bot_key = f"test-bot-ov-{secrets.token_hex(10)}"
+
+    # Insert default workspace connection FIRST so unscoped .first() picks customer 111
+    with session_factory() as db:
+        db.add(
+            ApiKey(
+                id=f"test-key-ov-{suffix}",
+                name="test-ov-bot",
+                key_hash=_hash_api_key(raw_bot_key),
+                scopes=["ads:read"],
+                created_by_user_id=user_id,
+            )
+        )
+        activate_workspace_rls(db, "default")
+        db.add(
+            GoogleAdsConnection(
+                id=f"test-ov-def-{suffix}",
+                workspace_id="default",
+                user_id=user_id,
+                customer_id="111000111",
+                account_name="test-default-ga",
+                encrypted_refresh_token=encrypt_token("test-def-refresh"),
+                is_active=True,
+            )
+        )
+        db.commit()
+
+    with session_factory() as db:
+        activate_workspace_rls(db, ws_alpha)
+        db.add(
+            GoogleAdsConnection(
+                id=f"test-ov-alpha-{suffix}",
+                workspace_id=ws_alpha,
+                user_id=user_id,
+                customer_id="222000222",
+                account_name="test-alpha-ga",
+                encrypted_refresh_token=encrypt_token("test-alpha-refresh"),
+                is_active=True,
+            )
+        )
+        db.commit()
+
+    async def fake_google_perf(_refresh, customer_id, date_preset="last_30d"):
+        return [
+            {
+                "name": f"camp-{customer_id}",
+                "cost": 15.0,
+                "impressions": 200,
+                "clicks": 10,
+                "conversions": 2.0,
+            }
+        ]
+
+    monkeypatch.setattr(overview_module, "get_valid_access_token", AsyncMock(return_value="tok"))
+    monkeypatch.setattr(overview_module, "get_campaign_performance", fake_google_perf)
+
+    try:
+        alpha_ov = client.get("/api/v1/overview", headers=alpha_headers).json()
+        assert [c["campaign_name"] for c in alpha_ov["campaigns"]] == ["camp-222000222"]
+
+        beta_ov = client.get("/api/v1/overview", headers=beta_headers).json()
+        assert beta_ov["campaigns"] == []
+
+        def_ov = client.get("/api/v1/overview", headers=default_headers).json()
+        assert [c["campaign_name"] for c in def_ov["campaigns"]] == ["camp-111000111"]
+
+        bot_alpha = client.get(
+            "/api/v1/bot/overview",
+            headers={"Authorization": f"Bearer {raw_bot_key}", "X-Workspace-ID": ws_alpha},
+        ).json()
+        assert [c["campaign_name"] for c in bot_alpha["campaigns"]] == ["camp-222000222"]
+
+        bot_def = client.get(
+            "/api/v1/bot/overview",
+            headers={"Authorization": f"Bearer {raw_bot_key}"},
+        ).json()
+        assert [c["campaign_name"] for c in bot_def["campaigns"]] == ["camp-111000111"]
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM google_ads_connections WHERE id IN (:d, :a)"),
+                {"d": f"test-ov-def-{suffix}", "a": f"test-ov-alpha-{suffix}"},
+            )
+            conn.execute(
+                text("DELETE FROM api_keys WHERE id = :kid"),
+                {"kid": f"test-key-ov-{suffix}"},
+            )
