@@ -267,11 +267,20 @@ class DeliveryProvider(FacebookService):
         return self.read(video_id, {"fields": "id,status"})
 
     def start_report(self, account_id, since, until):
+        fields = (
+            "account_id,ad_id,date_start,date_stop,impressions,clicks,spend,"
+            "actions,action_values,outbound_clicks,"
+            "video_thruplay_watched_actions,video_p25_watched_actions,"
+            "video_p50_watched_actions,video_p75_watched_actions,"
+            "video_p95_watched_actions,video_p100_watched_actions,"
+            "video_avg_time_watched_actions,"
+            "quality_ranking,engagement_rate_ranking,conversion_rate_ranking"
+        )
         data = self.request(
             "POST",
             account_id + "/insights",
             {
-                "fields": "account_id,ad_id,date_start,date_stop,impressions,clicks,spend,actions,action_values",
+                "fields": fields,
                 "level": "ad",
                 "time_increment": 1,
                 "time_range": json.dumps(

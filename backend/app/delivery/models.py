@@ -266,6 +266,7 @@ class AdInsight(Base):
     spend = Column(Numeric(24, 6), nullable=False)
     actions = Column(JSON, nullable=False, default=list)
     action_values = Column(JSON, nullable=True)
+    extra_metrics = Column(JSON, nullable=True)
     imported_at = Column(DateTime(timezone=True), nullable=False)
     __table_args__ = (
         UniqueConstraint(

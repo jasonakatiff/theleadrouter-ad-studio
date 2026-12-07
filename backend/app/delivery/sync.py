@@ -95,6 +95,40 @@ def import_status(db, provider, sync, ads, settings):
     check_deadline(sync)
 
 
+EXTRA_ACTION_FIELDS = (
+    "outbound_clicks",
+    "video_thruplay_watched_actions",
+    "video_p25_watched_actions",
+    "video_p50_watched_actions",
+    "video_p75_watched_actions",
+    "video_p95_watched_actions",
+    "video_p100_watched_actions",
+    "video_avg_time_watched_actions",
+)
+RANKING_FIELDS = (
+    "quality_ranking",
+    "engagement_rate_ranking",
+    "conversion_rate_ranking",
+)
+
+
+def extract_extra_metrics(row):
+    extra = {}
+    for field in EXTRA_ACTION_FIELDS:
+        if field in row and row[field] is not None:
+            if not isinstance(row[field], list):
+                raise ProviderError("Facebook returned invalid action metrics")
+            extra[field] = row[field]
+    for field in RANKING_FIELDS:
+        value = row.get(field)
+        if value is not None:
+            if not isinstance(value, str) or len(value) > 64:
+                raise ProviderError("Facebook returned an invalid quality ranking")
+            if value.strip():
+                extra[field] = value.strip()
+    return extra or None
+
+
 def import_performance(db, provider, sync, ads, settings):
     state = sync.report_state
     if not state:
@@ -174,12 +208,14 @@ def import_performance(db, provider, sync, ads, settings):
         actions = row.get("actions", [])
         if not isinstance(actions, list) or not isinstance(row.get("action_values", []), list):
             raise ProviderError("Facebook returned invalid action metrics")
+        extra_metrics = extract_extra_metrics(row)
         payload = dict(
             impressions=str(decimal_value(row.get("impressions", "0"), 0)),
             clicks=str(decimal_value(row.get("clicks", "0"), 0)),
             spend=str(decimal_value(row.get("spend", "0"))),
             actions=actions,
             action_values=row.get("action_values", []),
+            extra_metrics=extra_metrics,
         )
         statement = insert(StagedInsight).values(
             sync_id=sync.id, ad_id=ad.fb_ad_id, report_date=report_date, payload=payload

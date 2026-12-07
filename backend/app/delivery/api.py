@@ -706,6 +706,8 @@ def report(
             )
         )
     }
+    from app.analytics.reporting import extract_meta_funnel_metrics
+
     data = [
         {
             "id": insight.id,
@@ -727,6 +729,8 @@ def report(
             "clicks": str(insight.clicks),
             "spend": str(insight.spend),
             "actions": insight.actions,
+            "extra_metrics": insight.extra_metrics,
+            **extract_meta_funnel_metrics(insight.actions, insight.extra_metrics),
             "imported_at": insight.imported_at,
         }
         for insight, ad in rows

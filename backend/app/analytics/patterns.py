@@ -150,12 +150,21 @@ def analyze_patterns(rows, options, *, now=None):
                 conflict=False,
                 asset_id=snapshot["asset_id"],
                 snapshot=snapshot,
+                format=row.get("format"),
                 impressions=Decimal(0),
                 clicks=Decimal(0),
                 spend=Decimal(0),
                 conversions=Decimal(0),
                 conversion_value=Decimal(0),
                 value_known=True,
+                outbound_clicks=Decimal(0),
+                outbound_known=True,
+                video_3s_views=Decimal(0),
+                video_3s_known=True,
+                thruplays=Decimal(0),
+                thruplays_known=True,
+                engagements=Decimal(0),
+                engagements_known=True,
             ),
         )
         unit["conflict"] |= unit["features"] != trait_set
@@ -165,6 +174,16 @@ def analyze_patterns(rows, options, *, now=None):
             unit["value_known"] = False
         else:
             unit["conversion_value"] += Decimal(str(row["conversion_value"]))
+        for field, known_flag in [
+            ("outbound_clicks", "outbound_known"),
+            ("video_3s_views", "video_3s_known"),
+            ("thruplays", "thruplays_known"),
+            ("engagements", "engagements_known"),
+        ]:
+            if row.get(field) is None:
+                unit[known_flag] = False
+            else:
+                unit[field] += Decimal(str(row[field]))
     coverage["unlinked_ads"] = len(unlinked)
     if len(units) > config.MAX_CREATIVE_UNITS:
         raise ValueError(
@@ -180,6 +199,35 @@ def analyze_patterns(rows, options, *, now=None):
             continue
         if options.metric == "ctr":
             unit["score"] = unit["clicks"] / unit["impressions"]
+        elif options.metric == "outbound_ctr":
+            if not unit["outbound_known"]:
+                continue
+            unit["score"] = unit["outbound_clicks"] / unit["impressions"]
+        elif options.metric == "hook_rate":
+            if not unit["video_3s_known"] or (
+                unit.get("format") != "video" and unit["video_3s_views"] <= 0
+            ):
+                continue
+            unit["score"] = unit["video_3s_views"] / unit["impressions"]
+        elif options.metric == "hold_rate":
+            if not unit["thruplays_known"] or unit["video_3s_views"] <= 0:
+                continue
+            unit["score"] = unit["thruplays"] / unit["video_3s_views"]
+        elif options.metric == "cvr":
+            denom = unit["outbound_clicks"] if unit["outbound_known"] else unit["clicks"]
+            if denom <= 0:
+                continue
+            unit["score"] = unit["conversions"] / denom
+        elif options.metric == "engagement_rate":
+            if not unit["engagements_known"]:
+                continue
+            unit["score"] = unit["engagements"] / unit["impressions"]
+        elif options.metric == "spend_share":
+            unit["score"] = unit["spend"]
+        elif options.metric == "cpm":
+            if unit["spend"] <= 0:
+                continue
+            unit["score"] = -(unit["spend"] * Decimal(1000) / unit["impressions"])
         elif options.metric == "cpa":
             if unit["spend"] <= 0:
                 continue
@@ -211,9 +259,11 @@ def analyze_patterns(rows, options, *, now=None):
         if len(group) < options.min_cohort_creatives:
             continue
         if (
-            options.metric == "cpa"
+            options.metric in {"cpa", "cvr"}
             and sum(u["conversions"] for u in group) < options.min_cohort_conversions
         ):
+            continue
+        if options.metric == "spend_share" and sum(u["spend"] for u in group) <= 0:
             continue
         group.sort(key=lambda u: (-u["score"], u["asset_id"]))
         count = math.ceil(len(group) * options.winner_percent / 100)

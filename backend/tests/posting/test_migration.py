@@ -110,6 +110,7 @@ def test_additive_migration_and_rollback_preserve_existing_tables(engine):
                     "creative_snapshot",
                     "platform",
                     "action_values",
+                    "extra_metrics",
                 }
             assert connection.execute(
                 text(
