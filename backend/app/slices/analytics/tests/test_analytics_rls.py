@@ -316,3 +316,101 @@ def test_analytics_http_and_postgres_rls_isolate_workspaces(analytics_rls_env):
                 {"aid": f"test-spoof-{suffix}", "ws": ws_alpha},
             )
         db_beta.rollback()
+
+
+def test_analytics_worker_propagates_workspace_id_across_discovery_and_import(analytics_rls_env):
+    from unittest.mock import MagicMock
+    from app.analytics.models import AnalyticsSettings
+    from app.analytics.schemas import SourceConfig
+    from app.analytics.sync import analytics_tick
+
+    client = analytics_rls_env["client"]
+    alpha_headers = analytics_rls_env["alpha_headers"]
+    beta_headers = analytics_rls_env["beta_headers"]
+    default_headers = {"Authorization": alpha_headers["Authorization"]}
+    ws_alpha = analytics_rls_env["ws_alpha"]
+    user_id = analytics_rls_env["user_id"]
+    suffix = analytics_rls_env["suffix"]
+    session_factory = analytics_rls_env["session_factory"]
+    engine = session_factory.kw["bind"]
+
+    yesterday_str = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
+
+    with session_factory() as db:
+        existing_cfg = db.get(AnalyticsSettings, "google")
+        if existing_cfg is None:
+            db.add(AnalyticsSettings(key="google", values=SourceConfig(reconcile_days=2).model_dump()))
+        else:
+            existing_cfg.values = SourceConfig(reconcile_days=2).model_dump()
+        activate_workspace_rls(db, ws_alpha)
+        gconn = GoogleAdsConnection(
+            id=f"test-wkr-gconn-{suffix}",
+            workspace_id=ws_alpha,
+            user_id=user_id,
+            customer_id="888777666",
+            account_name="test-alpha-wkr-google",
+            encrypted_refresh_token="test-encrypted-token",
+            is_active=True,
+        )
+        db.add(gconn)
+        db.flush()
+        src = AnalyticsSource(
+            id=f"test-wkr-src-{suffix}",
+            workspace_id=ws_alpha,
+            platform="google",
+            owner_id=user_id,
+            google_connection_id=gconn.id,
+            enabled=True,
+        )
+        db.add(src)
+        db.commit()
+
+    provider = MagicMock()
+    provider.discover.return_value = (
+        [{"external_id": "888777666", "name": "test-discovered-acct", "currency": "USD", "timezone": "UTC"}],
+        None,
+    )
+    provider.page.return_value = (
+        [
+            {
+                "external_key": "test-remote-ad-777",
+                "external_id": "ad_777",
+                "name": "test-worker-imported-ad",
+                "account_id": "888777666",
+                "report_date": yesterday_str,
+                "dataset": "google:primary_conversions:interaction_date:v1",
+                "currency": "USD",
+                "timezone": "UTC",
+                "dimensions": {"campaign_id": "c_1", "group_id": "g_1", "objective": "SEARCH"},
+                "impressions": "120",
+                "clicks": "9",
+                "spend": "4.50",
+                "conversions": "1",
+                "conversion_value": "25.00",
+            }
+        ],
+        None,
+    )
+
+    # Tick 1 discovers account; Tick 2 imports single 2-day chunk and promotes insights
+    analytics_tick(engine, lambda *_args: provider)
+    analytics_tick(engine, lambda *_args: provider)
+
+    assert client.get("/api/v1/analytics/accounts", headers=alpha_headers).json()["pagination"]["total"] == 1
+    assert client.get("/api/v1/analytics/ads", headers=alpha_headers).json()["pagination"]["total"] == 1
+    assert client.get("/api/v1/analytics/report", headers=alpha_headers).json()["pagination"]["total"] == 1
+
+    assert client.get("/api/v1/analytics/accounts", headers=beta_headers).json()["data"] == []
+    assert client.get("/api/v1/analytics/accounts", headers=default_headers).json()["data"] == []
+
+    with engine.connect() as conn:
+        for tbl in ("analytics_accounts", "analytics_ads", "analytics_insights"):
+            default_leaks = conn.execute(
+                text(f'SELECT count(*) FROM "{tbl}" WHERE workspace_id = \'default\'')
+            ).scalar_one()
+            alpha_rows = conn.execute(
+                text(f'SELECT count(*) FROM "{tbl}" WHERE workspace_id = :ws'),
+                {"ws": ws_alpha},
+            ).scalar_one()
+            assert default_leaks == 0, f"{tbl} leaked {default_leaks} worker rows into default workspace"
+            assert alpha_rows == 1, f"{tbl} missing worker row in {ws_alpha}"

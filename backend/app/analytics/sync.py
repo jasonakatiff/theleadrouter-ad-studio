@@ -16,6 +16,8 @@ from app.analytics.schemas import SourceConfig
 from app.analytics.providers import ReportProvider, ImportFailure, normalize_row
 from app.delivery.budget import RequestDeferred
 from app.models import GoogleAdsConnection, TikTokAdsConnection, User
+from app.slices.rls import activate_system_rls
+from app.slices.workspace_scope import require_workspace_id
 from app.telemetry.runtime import capture_exception
 
 
@@ -78,7 +80,11 @@ def discover(db, source, provider, settings):
             )
         )
         if row is None:
-            row = AnalyticsAccount(source_id=source.id, **values)
+            row = AnalyticsAccount(
+                workspace_id=require_workspace_id(source.workspace_id),
+                source_id=source.id,
+                **values,
+            )
             db.add(row)
         else:
             for key, value in values.items():
@@ -149,10 +155,12 @@ def import_page(db, account, provider, settings):
         raise ImportFailure(
             "Report exceeded 100,000 rows; use a shorter correction window"
         )
+    resolved_ws = require_workspace_id(account.workspace_id)
     for row in rows:
         payload = normalize_row(row, account, since, until)
         db.add(
             AnalyticsStagedRow(
+                workspace_id=resolved_ws,
                 account_id=account.id,
                 external_key=payload["external_key"],
                 report_date=date.fromisoformat(payload["report_date"]),
@@ -210,6 +218,7 @@ def import_page(db, account, provider, settings):
 
 
 def promote(db, account, since, until):
+    resolved_ws = require_workspace_id(account.workspace_id)
     # All replacement and ad metadata changes share this transaction.
     db.execute(
         delete(AnalyticsInsight).where(
@@ -232,6 +241,7 @@ def promote(db, account, since, until):
         ad = ads.get(p["external_key"])
         if ad is None:
             ad = AnalyticsAd(
+                workspace_id=resolved_ws,
                 account_id=account.id,
                 external_key=p["external_key"],
                 external_id=p["external_id"],
@@ -247,6 +257,7 @@ def promote(db, account, since, until):
         ad.imported_at = now()
         db.add(
             AnalyticsInsight(
+                workspace_id=resolved_ws,
                 ad_id=ad.id,
                 report_date=staged.report_date,
                 dataset=p["dataset"],
@@ -281,6 +292,7 @@ def analytics_tick(engine, provider_factory=None):
             return
         try:
             with Session(bind=connection, expire_on_commit=False) as db:
+                activate_system_rls(db)
                 sources = list(
                     db.scalars(
                         select(AnalyticsSource)

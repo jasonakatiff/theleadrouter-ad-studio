@@ -314,3 +314,133 @@ def test_delivery_http_and_postgres_rls_isolate_workspaces(delivery_rls_env):
                 {"cid": f"test-spoof-{suffix}", "ws": ws_alpha},
             )
         db_beta.rollback()
+
+
+def test_delivery_workers_propagate_workspace_id_on_post_sync_and_failure(delivery_rls_env):
+    from datetime import date
+    from unittest.mock import MagicMock
+    from app.delivery.errors import PostingError
+    from app.delivery.queue import posting_tick
+    from app.delivery.sync import sync_tick
+
+    client = delivery_rls_env["client"]
+    alpha_headers = delivery_rls_env["alpha_headers"]
+    beta_headers = delivery_rls_env["beta_headers"]
+    default_headers = {"Authorization": alpha_headers["Authorization"]}
+    ws_alpha = delivery_rls_env["ws_alpha"]
+    suffix = delivery_rls_env["suffix"]
+    session_factory = delivery_rls_env["session_factory"]
+    engine = session_factory.kw["bind"]
+
+    # Enqueue a ready-to-post ad job in ws_alpha
+    job_resp = client.post(
+        "/api/v1/facebook/ads?ad_account_id=act_777888",
+        headers={**alpha_headers, "Idempotency-Key": f"test-wkr-ok-{suffix}"},
+        json={
+            "name": "test-alpha-worker-ad",
+            "adset_id": "333444",
+            "creative_id": "555666",
+            "status": "PAUSED",
+        },
+    )
+    assert job_resp.status_code == 202, job_resp.text
+
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    provider = MagicMock()
+    provider.create_ad.return_value = {"id": "987654321"}
+    provider.ad_statuses.return_value = {
+        "987654321": {"id": "987654321", "account_id": "act_777888", "effective_status": "PAUSED"}
+    }
+    provider.account_info.return_value = {
+        "id": "act_777888",
+        "currency": "USD",
+        "timezone_name": "UTC",
+    }
+    provider.start_report.return_value = "rep_111"
+    provider.report_status.return_value = {"id": "rep_111", "async_status": "Job Completed"}
+    provider.report_page.return_value = (
+        [
+            {
+                "account_id": "act_777888",
+                "ad_id": "987654321",
+                "date_start": today_iso,
+                "date_stop": today_iso,
+                "impressions": "250",
+                "clicks": "15",
+                "spend": "9.75",
+                "actions": [],
+                "action_values": [],
+            }
+        ],
+        None,
+    )
+
+    posting_tick(engine, lambda: provider)
+    # Tick status once, then advance performance sync across start -> poll -> download
+    sync_tick(engine, lambda: provider)
+    for _ in range(4):
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE delivery_syncs SET next_run_at = now() - interval '5 seconds' "
+                    "WHERE account_id = 'act_777888' AND kind = 'performance'"
+                )
+            )
+        sync_tick(engine, lambda: provider)
+
+    # Enqueue a failing job in ws_alpha to verify failure notifications stay in ws_alpha
+    fail_resp = client.post(
+        "/api/v1/facebook/ads?ad_account_id=act_777888",
+        headers={**alpha_headers, "Idempotency-Key": f"test-wkr-fail-{suffix}"},
+        json={
+            "name": "test-alpha-failing-ad",
+            "adset_id": "333444",
+            "creative_id": "555666",
+            "status": "PAUSED",
+        },
+    )
+    assert fail_resp.status_code == 202, fail_resp.text
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE delivery_post_attempts SET started_at = now() - interval '120 seconds', "
+                "finished_at = now() - interval '120 seconds'"
+            )
+        )
+        conn.execute(
+            text(
+                "UPDATE delivery_jobs SET post_started_at = now() - interval '120 seconds', "
+                "finished_at = now() - interval '120 seconds' WHERE status = 'succeeded'"
+            )
+        )
+
+    bad_provider = MagicMock()
+    bad_provider.create_ad.side_effect = PostingError(
+        "META_INPUT",
+        "Invalid parameter",
+        safe_to_retry=True,
+        automatic=False,
+        retry_allowed=False,
+    )
+    posting_tick(engine, lambda: bad_provider)
+
+    # Alpha sees its report row, sync schedules, and failure notification; default & beta see none
+    alpha_report = client.get("/api/v1/delivery/report", headers=alpha_headers).json()["data"]
+    assert any(r["fb_ad_id"] == "987654321" and r["spend"] == "9.750000" for r in alpha_report), alpha_report
+    assert len(client.get("/api/v1/delivery/syncs", headers=alpha_headers).json()["data"]) == 2
+    assert len(client.get("/api/v1/delivery/notifications", headers=alpha_headers).json()["data"]) >= 1
+
+    assert all(r["fb_ad_id"] != "987654321" for r in client.get("/api/v1/delivery/report", headers=beta_headers).json()["data"])
+    assert all(r["fb_ad_id"] != "987654321" for r in client.get("/api/v1/delivery/report", headers=default_headers).json()["data"])
+
+    with engine.connect() as conn:
+        for tbl in ("managed_ads", "delivery_syncs", "ad_insights", "delivery_post_attempts", "delivery_notifications"):
+            default_leaks = conn.execute(
+                text(f'SELECT count(*) FROM "{tbl}" WHERE workspace_id = \'default\'')
+            ).scalar_one()
+            alpha_rows = conn.execute(
+                text(f'SELECT count(*) FROM "{tbl}" WHERE workspace_id = :ws'),
+                {"ws": ws_alpha},
+            ).scalar_one()
+            assert default_leaks == 0, f"{tbl} leaked {default_leaks} worker rows into default workspace"
+            assert alpha_rows >= 1, f"{tbl} missing worker rows in {ws_alpha}"

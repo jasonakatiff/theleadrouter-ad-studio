@@ -252,7 +252,7 @@ def persist_workspace_ad(
                 account_id=job.account_id,
                 kind=sync_kind,
             )
-            .on_conflict_do_nothing()
+            .on_conflict_do_nothing(constraint="uq_delivery_sync")
         )
 
     job.results = {**result, "ad_id": fb_ad_id}
