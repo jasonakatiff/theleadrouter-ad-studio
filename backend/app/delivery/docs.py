@@ -134,6 +134,7 @@ class DeliveryReportRow(BaseModel):
     name: str
     account_id: str
     fb_ad_id: str
+    fb_adset_id: str | None = None
     launched_by_id: str | None
     launched_by_name: str | None
     creative_created_by_name: str | None
@@ -147,11 +148,43 @@ class DeliveryReportRow(BaseModel):
     clicks: str
     spend: str = Field(description="Exact decimal string in account currency.")
     actions: list[Any]
+    action_values: list[Any] | None = None
+    extra_metrics: dict[str, Any] | None = None
     imported_at: datetime
 
 
 class DeliveryReportResult(DeliveryList[DeliveryReportRow]):
     dataset: str
+
+
+class DeliveryReportViewResult(BaseModel):
+    id: str
+    name: str
+    columns: list[str]
+    days: Literal[7, 14, 28, 30, 90]
+    group_by: Literal["ad", "daily"]
+    sort_by: str
+    sort_dir: Literal["asc", "desc"]
+    status_filter: Literal["all", "active", "paused", "pending", "issues"]
+    conversion_event: Literal[
+        "offsite_conversion.fb_pixel_lead",
+        "offsite_conversion.fb_pixel_purchase",
+        "lead",
+        "purchase",
+    ]
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class DeliveryReportViewsResult(BaseModel):
+    views: list[DeliveryReportViewResult]
+    default_view_id: str | None
+
+
+class DeliveryReportViewDeleteResult(BaseModel):
+    id: str
+    deleted: bool
 
 
 ERROR_RESPONSES = {

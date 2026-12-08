@@ -119,3 +119,93 @@ class ReconcileRequest(BaseModel):
 class RetryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     failure_id: UUID
+
+
+REPORT_VIEW_COLUMNS = {
+    "delivery",
+    "report_date",
+    "results",
+    "cost_per_result",
+    "spend",
+    "impressions",
+    "cpm",
+    "clicks",
+    "ctr",
+    "cpc",
+    "outbound_clicks",
+    "outbound_ctr",
+    "cost_per_outbound_click",
+    "cvr",
+    "roas",
+    "conversion_value",
+    "video_3s_views",
+    "hook_rate",
+    "thruplays",
+    "hold_rate",
+    "cost_per_thruplay",
+    "video_p25",
+    "video_p50",
+    "video_p75",
+    "video_p95",
+    "video_p100",
+    "video_avg_watch_seconds",
+    "engagements",
+    "engagement_rate",
+    "quality_ranking",
+    "engagement_rate_ranking",
+    "conversion_rate_ranking",
+    "meta_visual_style",
+    "meta_messaging_angle",
+    "meta_talent_type",
+    "meta_lighting",
+    "meta_creator",
+    "imported_at",
+}
+
+
+class ReportViewPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    columns: list[str] = Field(min_length=1, max_length=38)
+    days: Literal[7, 14, 28, 30, 90] = 7
+    group_by: Literal["ad", "daily"] = "ad"
+    sort_by: str = Field(default="spend", min_length=1, max_length=40)
+    sort_dir: Literal["asc", "desc"] = "desc"
+    status_filter: Literal["all", "active", "paused", "pending", "issues"] = "all"
+    conversion_event: Literal[
+        "offsite_conversion.fb_pixel_lead",
+        "offsite_conversion.fb_pixel_purchase",
+        "lead",
+        "purchase",
+    ] = "offsite_conversion.fb_pixel_lead"
+    is_default: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value):
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("View name is required")
+        return cleaned
+
+    @field_validator("columns")
+    @classmethod
+    def valid_columns(cls, value):
+        seen = set()
+        deduped = []
+        for col in value:
+            if col not in REPORT_VIEW_COLUMNS:
+                raise ValueError(f"Unsupported report column: {col}")
+            if col not in seen:
+                seen.add(col)
+                deduped.append(col)
+        if not deduped:
+            raise ValueError("Select at least one column")
+        return deduped
+
+    @field_validator("sort_by")
+    @classmethod
+    def valid_sort(cls, value):
+        if value != "name" and value not in REPORT_VIEW_COLUMNS:
+            raise ValueError(f"Unsupported sort column: {value}")
+        return value

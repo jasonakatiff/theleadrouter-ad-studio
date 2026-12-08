@@ -1,16 +1,18 @@
 from datetime import timedelta
 from typing import Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.routing import APIRoute
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import Date, DateTime, cast, literal, func, select, delete
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_active_user, require_permission, require_role
 from app.database import get_db, engine
-from app.models import FacebookAdSet, GeneratedAd, User
+from app.models import CampaignPreference, FacebookAdSet, GeneratedAd, User
 from app.delivery import config, docs
 from app.delivery.models import (
     AdInsight,
@@ -27,6 +29,7 @@ from app.delivery.schemas import (
     DeliveryConfig,
     LaunchRequest,
     ReconcileRequest,
+    ReportViewPayload,
     RetryRequest,
 )
 from app.delivery.recovery import retry_job
@@ -669,7 +672,7 @@ def restart_sync(
 )
 def report(
     days: int = Query(7, ge=1, le=90),
-    limit: int = Query(50, ge=1, le=100),
+    limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
@@ -714,6 +717,7 @@ def report(
             "name": ad.name,
             "account_id": ad.account_id,
             "fb_ad_id": ad.fb_ad_id,
+            "fb_adset_id": ad.fb_adset_id,
             "launched_by_id": ad.owner_id,
             "launched_by_name": names.get(ad.owner_id),
             "creative_created_by_name": names.get(
@@ -729,6 +733,7 @@ def report(
             "clicks": str(insight.clicks),
             "spend": str(insight.spend),
             "actions": insight.actions,
+            "action_values": insight.action_values,
             "extra_metrics": insight.extra_metrics,
             **extract_meta_funnel_metrics(insight.actions, insight.extra_metrics),
             "imported_at": insight.imported_at,
@@ -736,3 +741,121 @@ def report(
         for insight, ad in rows
     ]
     return {**page(data, total, limit, offset), "dataset": config.DATASET}
+
+
+MAX_SAVED_REPORT_VIEWS = 50
+
+
+def _report_views_key(user_id: str) -> str:
+    return f"user:{user_id}:report_views"
+
+
+def _load_report_views(db: Session, user_id: str) -> list[dict]:
+    pref = db.get(CampaignPreference, _report_views_key(user_id))
+    if not pref or not isinstance(pref.settings, dict):
+        return []
+    views = pref.settings.get("views")
+    return [dict(v) for v in views if isinstance(v, dict) and v.get("id")] if isinstance(views, list) else []
+
+
+def _save_report_views(db: Session, user_id: str, views: list[dict]) -> None:
+    key = _report_views_key(user_id)
+    now_ts = utcnow()
+    payload = {"views": views}
+    db.execute(
+        pg_insert(CampaignPreference)
+        .values(id=key, settings=payload, updated_at=now_ts)
+        .on_conflict_do_update(
+            index_elements=["id"],
+            set_={"settings": payload, "updated_at": now_ts},
+        )
+    )
+    db.commit()
+
+
+@router.get(
+    "/report-views",
+    responses={200: {"model": docs.DeliveryReportViewsResult}},
+    description="Any active user. List the current user's saved reporting column views and optional default view ID.",
+)
+def list_report_views(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    views = _load_report_views(db, user.id)
+    default_id = next((v["id"] for v in views if v.get("is_default")), None)
+    return {"views": views, "default_view_id": default_id}
+
+
+@router.post(
+    "/report-views",
+    responses={200: {"model": docs.DeliveryReportViewResult}, **docs.CONFLICT},
+    description="Any active user with platform:write. Save a named reporting view (columns, date range, grouping, sort, filters). Setting is_default clears previous defaults for this user. Max 50 views per user.",
+)
+def create_report_view(
+    payload: ReportViewPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    views = _load_report_views(db, user.id)
+    if len(views) >= MAX_SAVED_REPORT_VIEWS:
+        problem(
+            409,
+            "VIEW_LIMIT_REACHED",
+            f"You can save up to {MAX_SAVED_REPORT_VIEWS} reporting views. Delete an existing view first.",
+        )
+    if payload.is_default:
+        for existing in views:
+            existing["is_default"] = False
+    now_iso = utcnow().isoformat()
+    created = {
+        "id": str(uuid4()),
+        **payload.model_dump(),
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    views.append(created)
+    _save_report_views(db, user.id, views)
+    return created
+
+
+@router.put(
+    "/report-views/{view_id}",
+    responses={200: {"model": docs.DeliveryReportViewResult}, **docs.NOT_FOUND},
+    description="Any active user with platform:write. Update an existing saved reporting view owned by the current user.",
+)
+def update_report_view(
+    view_id: str,
+    payload: ReportViewPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    views = _load_report_views(db, user.id)
+    target = next((item for item in views if item["id"] == view_id), None)
+    if target is None:
+        problem(404, "NOT_FOUND", "Reporting view not found")
+    if payload.is_default:
+        for existing in views:
+            existing["is_default"] = False
+    target.update(payload.model_dump())
+    target["updated_at"] = utcnow().isoformat()
+    _save_report_views(db, user.id, views)
+    return target
+
+
+@router.delete(
+    "/report-views/{view_id}",
+    responses={200: {"model": docs.DeliveryReportViewDeleteResult}, **docs.NOT_FOUND},
+    description="Any active user with platform:write. Delete a saved reporting view owned by the current user.",
+)
+def delete_report_view(
+    view_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    views = _load_report_views(db, user.id)
+    remaining = [item for item in views if item["id"] != view_id]
+    if len(remaining) == len(views):
+        problem(404, "NOT_FOUND", "Reporting view not found")
+    _save_report_views(db, user.id, remaining)
+    return {"id": view_id, "deleted": True}
