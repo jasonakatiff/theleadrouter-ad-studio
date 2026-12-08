@@ -29,7 +29,11 @@ List responses are `{ "data": [...], "pagination": { "total": 1, "limit": 50, "o
 | `POST /notifications/{notification_id}/read` | Current recipient | No body → `{id,read_at}` |
 | `GET /syncs` | Owner or admin | Pagination → buyer/account import schedules |
 | `POST /syncs/{sync_id}/restart` | Admin | No body → `{id,status,coalesced}`; repeated/in-progress refreshes reuse existing work |
-| `GET /report` | Owner or admin | `days=7` (1–90), pagination → daily rows plus `dataset` |
+| `GET /report` | Owner or admin | `days=7` (1–90), pagination (limit 1–500) → daily rows plus `dataset` |
+| `GET /report-views` | Active user | Current user's saved reporting column views and `default_view_id` |
+| `POST /report-views` | Active user | Saved view payload → created saved reporting view |
+| `PUT /report-views/{view_id}` | Active user | Saved view payload → updated saved reporting view |
+| `DELETE /report-views/{view_id}` | Active user | No body → `{id,deleted}` |
 
 All success responses are HTTP 200 except launch submission (202). Request schemas reject extra fields except the legacy final-ad body described below.
 

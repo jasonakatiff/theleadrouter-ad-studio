@@ -2,7 +2,7 @@ from datetime import timedelta
 from typing import Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.routing import APIRoute
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -773,7 +773,11 @@ def _save_report_views(db: Session, user_id: str, views: list[dict]) -> None:
     db.commit()
 
 
-@router.get("/report-views")
+@router.get(
+    "/report-views",
+    responses={200: {"model": docs.DeliveryReportViewsResult}},
+    description="Any active user. List the current user's saved reporting column views and optional default view ID.",
+)
 def list_report_views(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
@@ -783,7 +787,11 @@ def list_report_views(
     return {"views": views, "default_view_id": default_id}
 
 
-@router.post("/report-views", status_code=201)
+@router.post(
+    "/report-views",
+    responses={200: {"model": docs.DeliveryReportViewResult}, **docs.CONFLICT},
+    description="Any active user with platform:write. Save a named reporting view (columns, date range, grouping, sort, filters). Setting is_default clears previous defaults for this user. Max 50 views per user.",
+)
 def create_report_view(
     payload: ReportViewPayload,
     db: Session = Depends(get_db),
@@ -811,7 +819,11 @@ def create_report_view(
     return created
 
 
-@router.put("/report-views/{view_id}")
+@router.put(
+    "/report-views/{view_id}",
+    responses={200: {"model": docs.DeliveryReportViewResult}, **docs.NOT_FOUND},
+    description="Any active user with platform:write. Update an existing saved reporting view owned by the current user.",
+)
 def update_report_view(
     view_id: str,
     payload: ReportViewPayload,
@@ -831,7 +843,11 @@ def update_report_view(
     return target
 
 
-@router.delete("/report-views/{view_id}", status_code=204)
+@router.delete(
+    "/report-views/{view_id}",
+    responses={200: {"model": docs.DeliveryReportViewDeleteResult}, **docs.NOT_FOUND},
+    description="Any active user with platform:write. Delete a saved reporting view owned by the current user.",
+)
 def delete_report_view(
     view_id: str,
     db: Session = Depends(get_db),
@@ -842,4 +858,4 @@ def delete_report_view(
     if len(remaining) == len(views):
         problem(404, "NOT_FOUND", "Reporting view not found")
     _save_report_views(db, user.id, remaining)
-    return Response(status_code=204)
+    return {"id": view_id, "deleted": True}

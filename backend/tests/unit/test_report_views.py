@@ -75,7 +75,7 @@ def test_report_views_crud_default_switching_and_user_isolation(monkeypatch):
                 "is_default": True,
             },
         )
-        assert r1.status_code == 201
+        assert r1.status_code == 200
         v1 = r1.json()
         assert v1["is_default"] is True
 
@@ -89,7 +89,7 @@ def test_report_views_crud_default_switching_and_user_isolation(monkeypatch):
                 "is_default": True,
             },
         )
-        assert r2.status_code == 201
+        assert r2.status_code == 200
         v2 = r2.json()
 
         listing = client.get("/api/v1/delivery/report-views").json()
@@ -119,5 +119,7 @@ def test_report_views_crud_default_switching_and_user_isolation(monkeypatch):
 
         # User A deletes v1 cleanly
         current_user.id = "user-a"
-        assert client.delete(f"/api/v1/delivery/report-views/{v1['id']}").status_code == 204
+        rd = client.delete(f"/api/v1/delivery/report-views/{v1['id']}")
+        assert rd.status_code == 200
+        assert rd.json() == {"id": v1["id"], "deleted": True}
         assert len(client.get("/api/v1/delivery/report-views").json()["views"]) == 1
