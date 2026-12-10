@@ -178,7 +178,7 @@ export default function AdCreativeStep({ onNext, onBack }) {
     useEffect(() => {
         let active = true;
         Promise.allSettled([
-            getPages(selectedAdAccount.id),
+            getPages(selectedAdAccount.id, { refresh: retry > 0 }),
             getInstagramAccounts(selectedAdAccount.id),
             facebookRequest(
                 `/tracking-defaults?ad_account_id=${encodeURIComponent(selectedAdAccount.id)}`,
@@ -529,18 +529,34 @@ export default function AdCreativeStep({ onNext, onBack }) {
             )}
             <div className="space-y-6">
                 <div className="grid sm:grid-cols-2 gap-4">
-                    <SearchableSelect
-                        label="Facebook Page"
-                        value={creativeData.pageId}
-                        options={pages}
-                        onChange={(id) => update('pageId', id)}
-                        loading={loading}
-                        required
-                        error={
-                            errors.find((error) => error.field === 'creativeData.pageId')?.message
-                        }
-                        placeholder="Search Facebook Pages..."
-                    />
+                    <div>
+                        <SearchableSelect
+                            label="Facebook Page"
+                            value={creativeData.pageId}
+                            options={pages}
+                            onChange={(id) => update('pageId', id)}
+                            loading={loading}
+                            required
+                            error={
+                                errors.find((error) => error.field === 'creativeData.pageId')
+                                    ?.message
+                            }
+                            placeholder="Search Facebook Pages..."
+                        />
+                        {!loading && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLoading(true);
+                                    setLookupErrors([]);
+                                    setRetry((value) => value + 1);
+                                }}
+                                className="mt-1 text-xs text-muted hover:text-primary underline"
+                            >
+                                Refresh pages ({pages.length})
+                            </button>
+                        )}
+                    </div>
                     <SearchableSelect
                         label="Instagram account"
                         value={creativeData.instagramId || ''}

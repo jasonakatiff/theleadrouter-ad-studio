@@ -139,9 +139,11 @@ export async function getPixels(adAccountId) {
 /**
  * Get all promotable pages for a specific ad account
  */
-export async function getPages(adAccountId) {
+export async function getPages(adAccountId, { refresh = false } = {}) {
     try {
-        const response = await authFetch(`${API_BASE_URL}/pages?ad_account_id=${encodeURIComponent(adAccountId)}`);
+        const params = new URLSearchParams({ ad_account_id: adAccountId });
+        if (refresh) params.set('refresh', 'true');
+        const response = await authFetch(`${API_BASE_URL}/pages?${params.toString()}`);
         if (!response.ok) {
             const error = await response.json();
             throw new Error(error.detail || 'Failed to fetch pages');
