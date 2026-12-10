@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="#screenshots">Screenshots</a> •
   <a href="#features">Features</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#documentation">Documentation</a> •
@@ -37,6 +38,61 @@
 Deploy your own **theLeadRouter — Ad Studio** workspace, enter your owner email/password, then connect AI keys in the setup wizard. Keys can be changed later in **Settings → Integrations**. No terminal or manual database wiring is needed.
 
 The unlisted **Ad Studio** preview passed a fresh cloud installation, owner login/setup, worker readiness, and browser branding check. Earlier installer checks covered database and media persistence. Paid AI generation and nontechnical pilot acceptance remain open. Hosting and AI usage use your own accounts. See the [installation guide](docs/deployment/install-on-railway.md).
+
+<p align="center">
+  <img src="docs/screenshots/03-reporting-facebook-views.png" alt="theLeadRouter — Ad Studio Facebook Ads Manager-style Reporting" width="100%" />
+</p>
+
+---
+
+## Screenshots
+
+> Sample demo data is shown below so you can preview the full end-to-end workflow across research, creative building, multi-ad-group launching, and performance reporting.
+
+### Performance & Facebook-Style Reporting
+
+| Workspace Dashboard | Cross-Platform Overview |
+| :---: | :---: |
+| <img src="docs/screenshots/01-dashboard.png" alt="Workspace Dashboard" /> | <img src="docs/screenshots/02-overview.png" alt="Cross-Platform Overview (Meta, Google Ads, TikTok)" /> |
+| *At-a-glance counts, guided workflow cards, and live campaign activity.* | *Unified Meta, Google Ads, and TikTok spend & CPA side by side.* |
+
+| Video Engagement Preset (Hook & Hold Rate) | Custom Columns & Saved Views |
+| :---: | :---: |
+| <img src="docs/screenshots/04-reporting-video-engagement.png" alt="Video Engagement Preset with Hook Rate and Hold Rate" /> | <img src="docs/screenshots/05-reporting-column-customizer.png" alt="Customize Columns and Save Reusable Views Modal" /> |
+| *Switch between Facebook-style presets (Performance, Video Engagement, Engagement, Creative Funnel, Daily).* | *Pick and reorder 38 metrics, save named views per user, and set a personal default.* |
+
+#### Creative Pattern Analytics
+<img src="docs/screenshots/06-creative-analytics.png" alt="Creative Pattern Analytics" width="100%" />
+
+*Correlate winning creative traits (visual style, lighting, messaging angle, hook style) against outbound CTR, hook rate, hold rate, CVR, and spend share.*
+
+---
+
+### Campaign Launching & Reliable Delivery
+
+#### Multi-Ad-Group Campaign Builder
+<img src="docs/screenshots/08-campaign-launcher-groups.png" alt="Multi-Ad-Group Campaign Builder" width="100%" />
+
+*Upload creatives once, split into ad groups evenly, with Smart AI Split, or manually, clone copy across groups, and pick from all accessible Facebook Pages.*
+
+| Durable Posting Queue & Sync Controls | Workspace Connections & LeadRouter |
+| :---: | :---: |
+| <img src="docs/screenshots/09-posting-queue.png" alt="Durable Posting Queue" /> | <img src="docs/screenshots/12-connections.png" alt="Connections and LeadRouter Integration" /> |
+| *Rate-limited ad delivery queue with stage checkpoints, safe retries, and scheduled data imports.* | *Built-in LeadRouter integration and workspace-managed Meta ad account access.* |
+
+---
+
+### Creative Library, Ad Remix & Brands
+
+| AI-Analyzed Creative Library | Ad Remix Engine |
+| :---: | :---: |
+| <img src="docs/screenshots/07-creative-library.png" alt="AI-Analyzed Creative Library" /> | <img src="docs/screenshots/11-ad-remix.png" alt="Ad Remix Engine" /> |
+| *Shared image & video library with Gemini metadata tagging and creator attribution.* | *Deconstruct winning ad templates into blueprints and remix them for your brand.* |
+
+#### Brand Management
+<img src="docs/screenshots/10-brands.png" alt="Brand Management" width="100%" />
+
+*Manage brand voices, color palettes, products, and customer profiles in one place.*
 
 ---
 
