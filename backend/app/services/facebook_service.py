@@ -2,6 +2,7 @@ from app.telemetry.runtime import capture_exception
 import os
 import re
 from facebook_business.adobjects.adaccount import AdAccount
+from facebook_business.adobjects.business import Business
 from facebook_business.adobjects.campaign import Campaign
 from facebook_business.adobjects.adset import AdSet
 from facebook_business.adobjects.adimage import AdImage
@@ -198,13 +199,123 @@ class FacebookService:
         pixels = account.get_ads_pixels(fields=fields)
         return [dict(pixel) for pixel in pixels]
 
-    def get_pages(self, ad_account_id=None):
-        fields = ['id', 'name', 'category']
+    def get_pages(self, ad_account_id=None, force_refresh=False):
+        if not self.api:
+            self.initialize()
+        normalized_account_id = None
         if ad_account_id:
-            pages = self._get_account(ad_account_id).get_promote_pages(fields=fields, params={'limit': 200})
-        else:
-            pages = User(fbid='me', api=self.api).get_accounts(fields=fields, params={'limit': 200})
-        return sorted([dict(page) for page in pages], key=lambda page: page.get('name', '').casefold())
+            normalized_account_id = (
+                ad_account_id
+                if ad_account_id.startswith('act_')
+                else f'act_{ad_account_id}'
+            )
+
+        def _collect(cursor, max_items=500):
+            items = []
+            for page in cursor:
+                items.append(dict(page))
+                if len(items) >= max_items:
+                    break
+            return items
+
+        def load():
+            from app.delivery.budget import RequestDeferred
+
+            fields = ['id', 'name', 'category']
+            params = {'limit': 200}
+            merged = {}
+            any_succeeded = False
+            primary_error = None
+
+            def add_pages(raw_pages):
+                for page in raw_pages:
+                    page_id = str(page.get('id') or '').strip()
+                    if not page_id or page_id in merged:
+                        continue
+                    merged[page_id] = {
+                        'id': page_id,
+                        'name': page.get('name') or page_id,
+                        'category': page.get('category') or '',
+                    }
+
+            if normalized_account_id:
+                account = self._get_account(normalized_account_id)
+                try:
+                    add_pages(_collect(account.get_promote_pages(fields=fields, params=params)))
+                    any_succeeded = True
+                except RequestDeferred:
+                    raise
+                except Exception as exc:
+                    primary_error = exc
+
+                business_id = None
+                try:
+                    account_meta = dict(account.api_get(fields=['business']))
+                    business = account_meta.get('business')
+                    if isinstance(business, dict):
+                        business_id = business.get('id')
+                except RequestDeferred:
+                    raise
+                except Exception:
+                    business_id = None
+
+                if business_id:
+                    biz = Business(str(business_id), api=self.api)
+                    for loader in (
+                        lambda: biz.get_owned_pages(fields=fields, params=params),
+                        lambda: biz.get_client_pages(fields=fields, params=params),
+                    ):
+                        try:
+                            add_pages(_collect(loader()))
+                            any_succeeded = True
+                        except RequestDeferred:
+                            raise
+                        except Exception:
+                            pass
+
+                try:
+                    add_pages(
+                        _collect(
+                            User(fbid='me', api=self.api).get_accounts(
+                                fields=fields, params=params
+                            )
+                        )
+                    )
+                    any_succeeded = True
+                except RequestDeferred:
+                    raise
+                except Exception as exc:
+                    if not any_succeeded:
+                        raise primary_error or exc
+            else:
+                add_pages(
+                    _collect(
+                        User(fbid='me', api=self.api).get_accounts(
+                            fields=fields, params=params
+                        )
+                    )
+                )
+
+            return sorted(
+                merged.values(), key=lambda page: page.get('name', '').casefold()
+            )
+
+        engine = getattr(getattr(self.api, '_request_budget', None), 'engine', None)
+        if engine is not None:
+            from app.delivery.cache import cached_metadata
+            from app.delivery import config
+
+            cache_key = (
+                'pages:v2:' + config.GRAPH_VERSION + ':' + (normalized_account_id or 'me')
+            )
+            return cached_metadata(
+                cache_key,
+                self.access_token,
+                engine,
+                load,
+                force_refresh=force_refresh,
+            )
+        return load()
 
     def get_adsets(self, ad_account_id=None, campaign_id=None):
         """Fetch all ad sets."""
