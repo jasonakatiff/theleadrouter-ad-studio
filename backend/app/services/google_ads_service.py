@@ -32,7 +32,12 @@ def _require_configured() -> None:
         )
 
 
-async def get_valid_access_token(db: Session, connection: GoogleAdsConnection) -> str:
+async def get_valid_access_token(
+    db: Session,
+    connection: GoogleAdsConnection,
+    *,
+    isolate_commit: bool = False,
+) -> str:
     """Return a valid (non-expired) access token for this connection, refreshing
     and persisting a new one if the current one is expired or about to expire."""
     _require_configured()
@@ -45,9 +50,20 @@ async def get_valid_access_token(db: Session, connection: GoogleAdsConnection) -
     )
 
     if not needs_refresh:
-        return decrypt_token(connection.encrypted_access_token)
+        try:
+            return decrypt_token(connection.encrypted_access_token)
+        except ValueError as exc:
+            raise GoogleAdsConnectionError(
+                "Stored Google Ads access token could not be decrypted; reconnect Google Ads."
+            ) from exc
 
-    refresh_token = decrypt_token(connection.encrypted_refresh_token)
+    try:
+        refresh_token = decrypt_token(connection.encrypted_refresh_token)
+    except ValueError as exc:
+        raise GoogleAdsConnectionError(
+            "Stored Google Ads refresh token could not be decrypted; reconnect Google Ads."
+        ) from exc
+
     try:
         refreshed = await refresh_access_token(
             refresh_token, settings.GOOGLE_ADS_CLIENT_ID, settings.GOOGLE_ADS_CLIENT_SECRET
@@ -55,16 +71,39 @@ async def get_valid_access_token(db: Session, connection: GoogleAdsConnection) -
     except GoogleOAuthError as exc:
         capture_exception(exc, "google_ads_service.get_valid_access_token")
         connection.is_active = False
-        db.commit()
+        if isolate_commit:
+            from app.delivery.mutations import isolated_db_session
+
+            with isolated_db_session(db) as iso:
+                if iso is not None and getattr(connection, "id", None):
+                    persisted = iso.get(GoogleAdsConnection, connection.id)
+                    if persisted is not None:
+                        persisted.is_active = False
+                        iso.commit()
+        else:
+            db.commit()
         raise GoogleAdsConnectionError(str(exc)) from exc
 
     access_token = refreshed["access_token"]
     expires_in = refreshed.get("expires_in")
-    connection.encrypted_access_token = encrypt_token(access_token)
-    connection.access_token_expires_at = (
+    encrypted_access = encrypt_token(access_token)
+    expires_at = (
         now + timedelta(seconds=expires_in) if isinstance(expires_in, (int, float)) else None
     )
-    db.commit()
+    connection.encrypted_access_token = encrypted_access
+    connection.access_token_expires_at = expires_at
+    if isolate_commit:
+        from app.delivery.mutations import isolated_db_session
+
+        with isolated_db_session(db) as iso:
+            if iso is not None and getattr(connection, "id", None):
+                persisted = iso.get(GoogleAdsConnection, connection.id)
+                if persisted is not None:
+                    persisted.encrypted_access_token = encrypted_access
+                    persisted.access_token_expires_at = expires_at
+                    iso.commit()
+    else:
+        db.commit()
     return access_token
 
 
@@ -336,3 +375,61 @@ async def add_negative_keywords(refresh_token: str, customer_id: str, campaign_i
     if operations:
         criterion_service.mutate_campaign_criteria(customer_id=customer_id, operations=operations)
     return {"campaign_id": campaign_id, "negative_keywords_added": len(keywords)}
+
+
+async def get_campaign_budget(refresh_token: str, customer_id: str, campaign_id: str) -> dict:
+    """Fetch the campaign's budget resource name, sharing/period metadata, and current daily amount in micros."""
+    client = _build_client(refresh_token)
+    customer_id = normalize_login_customer_id(customer_id)
+    ga_service = client.get_service("GoogleAdsService")
+    safe_campaign_id = int(str(campaign_id).strip())
+    query = (
+        "SELECT campaign.id, campaign_budget.resource_name, campaign_budget.amount_micros, "
+        "campaign_budget.explicitly_shared, campaign_budget.period, campaign_budget.total_amount_micros "
+        f"FROM campaign WHERE campaign.id = {safe_campaign_id} LIMIT 1"
+    )
+    stream = ga_service.search_stream(customer_id=customer_id, query=query)
+    for batch in stream:
+        for row in batch.results:
+            budget = row.campaign_budget
+            raw_period = getattr(budget, "period", None)
+            if raw_period is None:
+                period_name = "DAILY"
+            elif hasattr(raw_period, "name"):
+                period_name = str(raw_period.name).upper()
+            else:
+                period_name = str(raw_period).upper()
+            raw_total = getattr(budget, "total_amount_micros", None)
+            return {
+                "campaign_id": str(row.campaign.id),
+                "budget_resource_name": budget.resource_name,
+                "daily_budget_micros": int(budget.amount_micros),
+                "explicitly_shared": bool(getattr(budget, "explicitly_shared", False)),
+                "period": period_name,
+                "total_amount_micros": int(raw_total) if raw_total is not None else 0,
+            }
+    raise GoogleAdsConnectionError(f"Google Ads campaign {campaign_id} was not found.")
+
+
+async def update_campaign_budget(
+    refresh_token: str,
+    customer_id: str,
+    budget_resource_name: str,
+    daily_budget_micros: int,
+) -> dict:
+    """Update a Google Ads campaign budget in integer micros."""
+    from google.api_core import protobuf_helpers
+
+    client = _build_client(refresh_token)
+    customer_id = normalize_login_customer_id(customer_id)
+    budget_service = client.get_service("CampaignBudgetService")
+    operation = client.get_type("CampaignBudgetOperation")
+    budget = operation.update
+    budget.resource_name = budget_resource_name
+    budget.amount_micros = int(daily_budget_micros)
+    client.copy_from(operation.update_mask, protobuf_helpers.field_mask(None, budget._pb))
+    budget_service.mutate_campaign_budgets(customer_id=customer_id, operations=[operation])
+    return {
+        "budget_resource_name": budget_resource_name,
+        "daily_budget_micros": int(daily_budget_micros),
+    }

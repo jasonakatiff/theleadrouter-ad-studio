@@ -5,6 +5,8 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    StrictBool,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -209,3 +211,120 @@ class ReportViewPayload(BaseModel):
         if value != "name" and value not in REPORT_VIEW_COLUMNS:
             raise ValueError(f"Unsupported sort column: {value}")
         return value
+
+
+def _clean_nonempty(value: str, label: str) -> str:
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError(f"{label} is required")
+    return cleaned
+
+
+def _normalize_account_id(value: str) -> str:
+    cleaned = value.strip()
+    digits = cleaned[4:] if cleaned.startswith("act_") else cleaned
+    if not digits.isdigit() or len(digits) > 32:
+        raise ValueError("Invalid Meta account_id")
+    return f"act_{digits}"
+
+
+def _numeric_id(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned.isdigit() or len(cleaned) > 32:
+        raise ValueError("Expected numeric Meta ID")
+    return cleaned
+
+
+def _canonical_uuid(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("creative_asset_id cannot be blank; pass null to unlink")
+    try:
+        return str(UUID(cleaned))
+    except ValueError:
+        raise ValueError("creative_asset_id must be a valid UUID") from None
+
+
+MAX_BUDGET_MINOR = 9_223_372_036_854_775_807
+
+
+class MetaStatusMutationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=40)
+    status: Literal["ACTIVE", "PAUSED"]
+    request_key: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("account_id")
+    @classmethod
+    def valid_account(cls, value):
+        return _normalize_account_id(value)
+
+    @field_validator("request_key")
+    @classmethod
+    def valid_request_key(cls, value):
+        return _clean_nonempty(value, "request_key")
+
+    @field_validator("reason")
+    @classmethod
+    def valid_reason(cls, value):
+        return _clean_nonempty(value, "reason")
+
+
+class MetaBudgetMutationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=40)
+    daily_budget_minor: StrictInt = Field(gt=0, le=MAX_BUDGET_MINOR)
+    request_key: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=1, max_length=500)
+    confirm_large_delta: StrictBool = False
+
+    @field_validator("account_id")
+    @classmethod
+    def valid_account(cls, value):
+        return _normalize_account_id(value)
+
+    @field_validator("request_key")
+    @classmethod
+    def valid_request_key(cls, value):
+        return _clean_nonempty(value, "request_key")
+
+    @field_validator("reason")
+    @classmethod
+    def valid_reason(cls, value):
+        return _clean_nonempty(value, "reason")
+
+
+class AdoptManagedAdRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=40)
+    fb_ad_id: str = Field(min_length=1, max_length=32)
+    creative_asset_id: Optional[str] = Field(default=None, min_length=1, max_length=160)
+
+    @field_validator("account_id")
+    @classmethod
+    def valid_account(cls, value):
+        return _normalize_account_id(value)
+
+    @field_validator("fb_ad_id")
+    @classmethod
+    def valid_fb_ad_id(cls, value):
+        return _numeric_id(value)
+
+    @field_validator("creative_asset_id")
+    @classmethod
+    def valid_creative_asset_id(cls, value):
+        return _canonical_uuid(value)
+
+
+class ManagedAdCreativeLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    creative_asset_id: Optional[str] = Field(..., max_length=160)
+    expected_revision: StrictInt = Field(ge=0)
+
+    @field_validator("creative_asset_id")
+    @classmethod
+    def valid_creative_asset_id(cls, value):
+        return _canonical_uuid(value)

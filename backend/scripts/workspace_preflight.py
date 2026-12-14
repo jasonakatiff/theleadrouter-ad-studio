@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-EXPECTED_REVISION = "meta_creative_metrics_20261206"
+EXPECTED_REVISION = "agent_automation_api_20261213"
 REQUIRED_TABLES = frozenset(
     {
         "users",
@@ -33,6 +33,7 @@ REQUIRED_TABLES = frozenset(
         "delivery_jobs",
         "delivery_post_attempts",
         "delivery_notifications",
+        "delivery_mutations",
         "managed_ads",
         "delivery_syncs",
         "ad_insights",
@@ -67,6 +68,17 @@ REQUIRED_API = {
     "/api/v1/delivery/launches": {"post"},
     "/api/v1/delivery/syncs": {"get"},
     "/api/v1/delivery/report": {"get"},
+    "/api/v1/delivery/meta/ads/{fb_ad_id}/status": {"post"},
+    "/api/v1/delivery/meta/adsets/{fb_adset_id}/status": {"post"},
+    "/api/v1/delivery/meta/campaigns/{fb_campaign_id}/status": {"post"},
+    "/api/v1/delivery/meta/adsets/{fb_adset_id}/budget": {"patch"},
+    "/api/v1/delivery/meta/campaigns/{fb_campaign_id}/budget": {"patch"},
+    "/api/v1/delivery/managed-ads/adopt": {"post"},
+    "/api/v1/delivery/managed-ads/{managed_ad_id}/creative": {"put"},
+    "/api/v1/google-ads/campaigns/{campaign_id}/budget": {"patch"},
+    "/api/v1/tiktok-ads/campaigns/{campaign_id}/pause": {"post"},
+    "/api/v1/tiktok-ads/campaigns/{campaign_id}/enable": {"post"},
+    "/api/v1/tiktok-ads/campaigns/{campaign_id}/budget": {"patch"},
 
     "/api/v1/plugins": {"get", "post"},
     "/api/v1/plugins/{plugin_id}": {"get", "patch", "delete"},

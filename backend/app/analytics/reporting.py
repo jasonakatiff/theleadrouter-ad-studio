@@ -209,8 +209,12 @@ def observations(db, user, options, platform=None, account_id=None, all_users=Fa
                     attribution=insight.dataset + ":" + options.meta_conversion_event,
                     report_date=insight.report_date.isoformat(),
                     snapshot=ad.creative_snapshot,
-                    linked_by_id=None,
-                    launched_by_id=ad.owner_id,
+                    linked_by_id=ad.linked_by_id,
+                    launched_by_id=(
+                        ad.owner_id
+                        if ad.source_kind != "external_adopted" and ad.job_id is not None
+                        else None
+                    ),
                     campaign_id=None,
                     group_id=ad.fb_adset_id,
                     objective="adset_defined",

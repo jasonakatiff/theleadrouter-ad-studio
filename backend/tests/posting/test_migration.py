@@ -111,6 +111,12 @@ def test_additive_migration_and_rollback_preserve_existing_tables(engine):
                     "platform",
                     "action_values",
                     "extra_metrics",
+                    "source_kind",
+                    "binding_revision",
+                    "linked_by_id",
+                    "linked_at",
+                    "backfill_since",
+                    "backfill_requested_at",
                 }
             assert connection.execute(
                 text(
