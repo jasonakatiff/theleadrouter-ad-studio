@@ -1,7 +1,11 @@
+import path from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { browserPolicy } from './browserPolicy.js'
+
+const frontendRoot = path.dirname(fileURLToPath(import.meta.url))
 
 // https://vite.dev/config/
 // SECURITY WARNING: Never expose API keys via import.meta.env.VITE_*
@@ -15,6 +19,13 @@ const backendProxyTarget = process.env.DEV_API_PROXY_TARGET || process.env.VITE_
 
 export default defineConfig({
   plugins: [react(), browserPolicy()],
+  resolve: {
+    alias: {
+      '@': path.resolve(frontendRoot, './src'),
+      '@adstudio/contracts': path.resolve(frontendRoot, './packages/contracts/src/index.ts'),
+      '@adstudio/ui': path.resolve(frontendRoot, './packages/ui/src/index.ts'),
+    },
+  },
   preview: {
     // Railway's generated domains plus any custom domains listed in
     // PREVIEW_ALLOWED_HOSTS (comma-separated, e.g. ".example.com,app.example.com").

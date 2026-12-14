@@ -1,0 +1,130 @@
+"""Pydantic contracts for the research vertical slice."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AdSearchRequest(BaseModel):
+    query: str
+    platform: str = "facebook"
+    limit: int = 10
+    country: str = "US"
+    offset: int = 0
+    exclude_ids: List[str] = Field(default_factory=list)
+    negative_keywords: List[str] = Field(default_factory=list)
+    vertical_id: Optional[str] = None
+    search_type: str = "one_time"
+    schedule_config: Optional[Dict[str, Any]] = None
+
+
+class ScrapedAdBase(BaseModel):
+    brand_name: Optional[str] = None
+    headline: Optional[str] = None
+    ad_copy: Optional[str] = None
+    cta_text: Optional[str] = None
+    platform: str = "facebook"
+    external_id: Optional[str] = None
+    ad_link: str
+    platforms: Optional[List[str]] = None
+    start_date: Optional[str] = None
+    media_type: Optional[str] = None
+
+
+class ScrapedAdCreate(ScrapedAdBase):
+    pass
+
+
+class ScrapedAdSearchResult(ScrapedAdBase):
+    pass
+
+
+class ScrapedAdResponse(ScrapedAdBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    search_id: Optional[str] = None
+    created_at: datetime
+
+
+class SavedSearchBase(BaseModel):
+    query: str
+    country: Optional[str] = None
+    negative_keywords: Optional[List[str]] = None
+    vertical_id: Optional[str] = None
+    search_type: str = "one_time"
+    schedule_config: Optional[Dict[str, Any]] = None
+    is_active: bool = True
+    last_run: Optional[datetime] = None
+
+
+class SavedSearchResponse(SavedSearchBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    created_at: datetime
+    ads: List[ScrapedAdResponse] = Field(default_factory=list)
+    ads_requested: Optional[int] = None
+    ads_returned: Optional[int] = None
+    ads_new: Optional[int] = None
+    ads_duplicate: Optional[int] = None
+
+
+class BrandScrapeCreate(BaseModel):
+    brand_name: str
+    page_url: str
+
+
+class BrandScrapedAdResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    external_id: str
+    page_name: Optional[str] = None
+    page_link: Optional[str] = None
+    headline: Optional[str] = None
+    ad_copy: Optional[str] = None
+    cta_text: Optional[str] = None
+    media_type: Optional[str] = None
+    media_urls: Optional[List[str]] = None
+    original_media_urls: Optional[List[str]] = None
+    platforms: Optional[List[str]] = None
+    start_date: Optional[str] = None
+    ad_link: Optional[str] = None
+    created_at: datetime
+
+
+class BrandScrapeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    brand_name: str
+    page_id: str
+    page_name: Optional[str] = None
+    page_url: str
+    total_ads: int = 0
+    media_downloaded: int = 0
+    status: str = "pending"
+    error_message: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    ads: List[BrandScrapedAdResponse] = Field(default_factory=list)
+
+
+class BrandScrapeListResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    brand_name: str
+    page_id: str
+    page_name: Optional[str] = None
+    page_url: str
+    total_ads: int = 0
+    media_downloaded: int = 0
+    status: str = "pending"
+    error_message: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime

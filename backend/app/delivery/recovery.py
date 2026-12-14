@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.delivery.models import DeliveryNotification, new_id
 from app.models import User, Role
+from app.slices.workspace_scope import require_workspace_id
 
 
 def notify_failure(db, job):
@@ -20,10 +21,12 @@ def notify_failure(db, job):
             ),
         )
     ).all()
+    resolved_ws = require_workspace_id(job.workspace_id)
     for user_id in recipients:
         db.execute(
             insert(DeliveryNotification)
             .values(
+                workspace_id=resolved_ws,
                 id=new_id(),
                 job_id=job.id,
                 failure_id=job.failure_id,

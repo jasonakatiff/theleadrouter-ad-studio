@@ -137,6 +137,9 @@ class FakeDB:
                 ),
                 None,
             )
+        if "FROM creative_assets" in sql:
+            aid = params.get("id_1")
+            return self.assets.get(aid)
         return None
 
     def scalars(self, stmt):
@@ -165,7 +168,10 @@ class FakeDB:
                     col = getattr(left, "name", None)
                     val = getattr(right, "value", None)
                     if col and val is not None:
-                        out = [r for r in out if getattr(r, col, None) == val]
+                        if col == "workspace_id":
+                            out = [r for r in out if getattr(r, "workspace_id", "default") == val]
+                        else:
+                            out = [r for r in out if getattr(r, col, None) == val]
                     elif col == "is_active":
                         out = [r for r in out if getattr(r, "is_active", False) is True]
                 return _Q(out)
