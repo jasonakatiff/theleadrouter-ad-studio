@@ -6,11 +6,11 @@ Base origin: `https://api.example.com`. Paths below start at `/api/v1/delivery` 
 
 ## Authentication and common contracts
 
-Use `Authorization: Bearer <session JWT or bw_live_ user key>`. User keys inherit the owner's current roles and permissions. GET requires `platform:read`; every POST/PUT also requires `platform:write`, including notification acknowledgment. A read/write key does not grant administrator access or `campaigns:write` by itself. Legacy bot keys and diagnostics-only keys do not grant delivery access.
+Use `Authorization: Bearer <session JWT or bw_live_ user key>`. User keys inherit the owner's current roles and permissions. GET requires `platform:read`; every POST/PUT/PATCH/DELETE also requires `platform:write`, including notification acknowledgment. A read/write key does not grant administrator access or `campaigns:write` by itself. Legacy bot keys and diagnostics-only keys do not grant delivery access.
 
 Buyers can read their own jobs, imports and report rows; admins can read all buyers. Notifications are always recipient-specific. Inaccessible job IDs return 404. IDs are strings, account IDs normalize to `act_` plus digits, and Meta object IDs are numeric strings. Timestamps are UTC ISO8601, nullable values are explicit `null`, and `report_date` is an account-local `YYYY-MM-DD` date. Clients must check HTTP status before using JSON.
 
-List responses are `{ "data": [...], "pagination": { "total": 1, "limit": 50, "offset": 0, "hasMore": false } }`. Jobs, syncs and reports default to `limit=50`; notifications default to 20. These limits accept 1–100 and `offset` accepts 0 or greater. Reconciliation candidates return all verified matches in one envelope, with `limit=total`, `offset=0` and no pagination inputs; an empty result has `limit=0`.
+List responses are `{ "data": [...], "pagination": { "total": 1, "limit": 50, "offset": 0, "hasMore": false } }`. Jobs and syncs default to `limit=50` (1–100); notifications default to 20 (1–100); `/report` defaults to `limit=50` (1–500); `offset` accepts 0 or greater. Reconciliation candidates return all verified matches in one envelope, with `limit=total`, `offset=0` and no pagination inputs; an empty result has `limit=0`.
 
 ## Operations
 
@@ -29,7 +29,18 @@ List responses are `{ "data": [...], "pagination": { "total": 1, "limit": 50, "o
 | `POST /notifications/{notification_id}/read` | Current recipient | No body → `{id,read_at}` |
 | `GET /syncs` | Owner or admin | Pagination → buyer/account import schedules |
 | `POST /syncs/{sync_id}/restart` | Admin | No body → `{id,status,coalesced}`; repeated/in-progress refreshes reuse existing work |
-| `GET /report` | Owner or admin | `days=7` (1–90), pagination → daily rows plus `dataset` |
+| `GET /report` | Owner or admin | `days=7` (1–90), optional `account_id`, `fb_ad_id`, pagination (limit 1–500) → daily rows plus `dataset` |
+| `GET /report-views` | Active user | Current user's saved reporting column views and `default_view_id` |
+| `POST /report-views` | Active user | Saved view payload → created saved reporting view |
+| `PUT /report-views/{view_id}` | Active user | Saved view payload → updated saved reporting view |
+| `DELETE /report-views/{view_id}` | Active user | No body → `{id,deleted}` |
+| `POST /meta/ads/{fb_ad_id}/status` | `campaigns:write` | `{account_id,status,request_key,reason}` → idempotent Meta ad ACTIVE/PAUSED update |
+| `POST /meta/adsets/{fb_adset_id}/status` | `campaigns:write` | `{account_id,status,request_key,reason}` → idempotent Meta ad set ACTIVE/PAUSED update |
+| `POST /meta/campaigns/{fb_campaign_id}/status` | `campaigns:write` | `{account_id,status,request_key,reason}` → idempotent Meta campaign ACTIVE/PAUSED update |
+| `PATCH /meta/adsets/{fb_adset_id}/budget` | `campaigns:write` | `{account_id,daily_budget_minor,request_key,reason,confirm_large_delta}` → guarded daily budget update |
+| `PATCH /meta/campaigns/{fb_campaign_id}/budget` | `campaigns:write` | `{account_id,daily_budget_minor,request_key,reason,confirm_large_delta}` → guarded daily budget update |
+| `POST /managed-ads/adopt` | `campaigns:write` | `{account_id,fb_ad_id,creative_asset_id?}` → adopt existing Meta ad and schedule/coalesce 35-day backfill |
+| `PUT /managed-ads/{managed_ad_id}/creative` | `campaigns:write` | `{creative_asset_id,expected_revision}` (explicit `null` unlinks) → bind or clear frozen creative snapshot with optimistic locking |
 
 All success responses are HTTP 200 except launch submission (202). Request schemas reject extra fields except the legacy final-ad body described below.
 
@@ -138,7 +149,7 @@ It returns HTTP 202 with the same job structure, **not** an immediate Meta ad ID
 }
 ```
 
-The response example represents a pre-release launch without creative tracking; new launches include asset provenance. `kind` is `launch` or `ad`. `status` is `queued`, `working`, `succeeded`, `failed`, `needs_reconciliation` or `cancelled`. `stage` is `image`, `video_upload`, `video_ready`, `creative`, `ad` or `complete`. `results` contains only confirmed checkpoints as they become available: `image_hash`, `video_id`, `thumbnail_url`, `creative_id`, `ad_id`. Payloads, request hashes and provider secrets are not returned. `owner_id` and `generated_ad_id` can be null after source deletion. `creative_asset_id` and `creative_snapshot` are null for untracked historical jobs. A snapshot freezes `asset_id`, `source_type`, `created_by_id`, `generated_ad_id`, media URL/type, `metadata`, `metadata_revision`, `generation_context`, `analysis_model`, `analyzed_by_id` and `analyzed_at`. Later asset edits/archive do not rewrite the launch snapshot.
+The response example represents a pre-release launch without creative tracking; new launches include asset provenance. `kind` is `launch` or `ad`. `status` is `queued`, `working`, `succeeded`, `failed`, `needs_reconciliation` or `cancelled`. `stage` is `image`, `video_upload`, `video_ready`, `creative`, `ad` or `complete`. `results` contains only confirmed checkpoints as they become available: `image_hash`, `video_id`, `thumbnail_url`, `creative_id`, `ad_id`. Payloads, request hashes and provider secrets are not returned. `owner_id` and `generated_ad_id` can be null after source deletion. `creative_asset_id` and `creative_snapshot` are null for untracked historical jobs. A snapshot freezes `asset_id`, `source_type`, `created_by_id`, `generated_ad_id`, media URL/type, `metadata`, `custom_tags`, `metadata_revision`, `generation_context`, `analysis_model`, `analyzed_by_id` and `analyzed_at`. Later asset edits/archive do not rewrite the launch snapshot.
 
 Poll the returned ID using `GET /jobs/{job_id}`; the app polls every 5 seconds. A queued automatic retry has a future `available_at`. `write_failures` counts confirmed failures/pre-write attempts in the current retry cycle and resets on manual retry; it is not a lifetime attempt count. `succeeded` confirms the Meta ad was saved locally, not Meta approval or active serving. A confirmed `ad_id` on a stopped job must be reconciled, not reposted.
 
@@ -175,7 +186,21 @@ Admin restart returns `coalesced=true` with the current status when work is acti
 
 Rows are sorted by date descending, name and snapshot ID. Read the selected `days` inclusive of each account's current local date. Increasing `days` to 90 only reads retained records; it does not backfill missing history. Normal imports replace `lookback_days` (default 2); first/correction runs replace `reconcile_days` (default 35), with `reconcile_interval_hours=24` by default. Both windows accept up to 90 days. A report row ID can change when its window is replaced; use account/Meta ad ID/date/dataset for client deduplication, not the snapshot UUID alone. Replays never increment prior totals, and failed partial pagination preserves the previous window. Async reports run at ad-account level within the buyer’s credential scope; only managed-ad rows are staged and promoted. A complete report replaces its window atomically. Status imports commit successful batches independently, so use each ad’s status freshness separately from complete-run success.
 
-Only queued/reconciled managed ads are imported; pre-queue ads are not adopted automatically. Keep currencies separate and do not sum overlapping conversion action types. LeadRouter lifetime metrics are a separate dataset. An empty list is not proof of zero lifetime activity: check managed-ad coverage, import status and freshness.
+Only queued, reconciled, or explicitly adopted (`POST /managed-ads/adopt`) managed ads are imported; pre-queue ads are not adopted automatically during background syncs. Keep currencies separate and do not sum overlapping conversion action types. LeadRouter lifetime metrics are a separate dataset. An empty list is not proof of zero lifetime activity: check managed-ad coverage, import status and freshness.
+
+## Agent status, budget, and adoption controls
+
+All Meta status (`ACTIVE`/`PAUSED`) and daily budget (strict positive integer minor units) mutations enforce per-user `(owner_id, request_key)` idempotency with SHA-256 hashing over the full normalized request payload (including `reason` and `confirm_large_delta`). An identical confirmed replay returns the saved payload with `replayed: true` and zero provider calls; a different payload under the same key returns `409 SUBMISSION_CONFLICT`; an in-flight duplicate returns `409 MUTATION_IN_PROGRESS`; and an ambiguous/timed-out write leaves a durable `uncertain` record so retrying that key returns `409 MUTATION_OUTCOME_UNKNOWN` instead of blindly re-executing.
+
+Meta endpoints verify both account ownership and Graph node type (`ad`, `adset`, or `campaign`), returning `404 NOT_FOUND` on account or type mismatches. Status mutations read back Meta's real post-write `effective_status` (returning `null` and leaving status sync due if the post-write read cannot complete). Budget mutations serialize per target object, reject non-daily/lifetime budgets with `422 BUDGET_MODE_UNSUPPORTED`, reject amounts below `min_daily_budget` with `422 BUDGET_BELOW_MINIMUM`, and reject changes greater than 50% with `422 BUDGET_DELTA_EXCEEDS_GUARDRAIL` unless `confirm_large_delta=true` (strict boolean).
+
+Parity endpoints using the same error envelope, durable idempotency, per-object budget locking, audit logging, and 50% budget guardrail are registered under Google Ads and TikTok Ads:
+
+- `PATCH /api/v1/google-ads/campaigns/{campaign_id}/budget`: body `{customer_id, daily_budget_micros, request_key, reason, confirm_large_delta?}` → `{object_type, object_id, customer_id, previous_budget_micros, daily_budget_micros, request_key, replayed, updated_at}`. Requires an active connection and rejects shared (`422 BUDGET_SHARED_UNSUPPORTED`) or non-`DAILY` (`422 BUDGET_MODE_UNSUPPORTED`) budgets.
+- `POST /api/v1/tiktok-ads/campaigns/{campaign_id}/pause` and `POST /api/v1/tiktok-ads/campaigns/{campaign_id}/enable`: body `{advertiser_id?, request_key, reason}` → `{object_type, object_id, advertiser_id, previous_status, status, operation_status, request_key, replayed, updated_at}`.
+- `PATCH /api/v1/tiktok-ads/campaigns/{campaign_id}/budget`: body `{advertiser_id?, daily_budget_minor, request_key, reason, confirm_large_delta?}` → `{object_type, object_id, advertiser_id, previous_budget_minor, daily_budget_minor, request_key, replayed, updated_at}`. Rejects non-`BUDGET_MODE_DAY` campaigns (`422 BUDGET_MODE_UNSUPPORTED`) and preserves exact decimal precision on the wire.
+
+`POST /managed-ads/adopt` verifies account access and remote Meta ad identity, records a guaranteed 35-day backfill window on the account's performance sync without resetting failed sync limits, and returns `adopted: false` on re-adoption. `PUT /managed-ads/{managed_ad_id}/creative` requires both `expected_revision` and `creative_asset_id` (UUID string to bind, or explicit `null` to unlink; omitting the field returns `422 VALIDATION_ERROR`). Externally adopted ads report `launched_by_id: null` and `launched_by_name: null` while preserving `linked_by_id`.
 
 ## Shared Meta request admission
 
@@ -196,10 +221,11 @@ Delivery routes use `{ "error": { "code": "NOT_RETRYABLE", "message": "This fail
 | 409 | `SUBMISSION_CONFLICT` | Same key with different payload, or buyer pending quota reached |
 | 409 | `NOT_CANCELLABLE`, `NOT_RETRYABLE`, `NOT_RECONCILABLE` | Refresh job and follow its current state |
 | 409 | `WORKER_BUSY` | Retry the admin operation after the active worker operation finishes |
-| 409 | `IDENTITY_MISMATCH` | Select only a verified matching Meta ad |
-| 422 | `VALIDATION_ERROR`, `ADSET_REQUIRED`, `CREATIVE_REQUIRED`, `CREATIVE_NOT_READY`, `CREATIVE_MISMATCH` | Correct fields or save the referenced resource |
+| 409 | `IDENTITY_MISMATCH`, `REVISION_CONFLICT`, `MUTATION_IN_PROGRESS`, `MUTATION_OUTCOME_UNKNOWN` | Select only a verified matching Meta ad, reload before updating creative link, wait for an in-flight mutation, or inspect provider state before issuing a new `request_key` |
+| 422 | `VALIDATION_ERROR`, `ADSET_REQUIRED`, `CREATIVE_REQUIRED`, `CREATIVE_NOT_READY`, `CREATIVE_MISMATCH`, `BUDGET_BELOW_MINIMUM`, `BUDGET_DELTA_EXCEEDS_GUARDRAIL`, `BUDGET_MODE_UNSUPPORTED`, `BUDGET_SHARED_UNSUPPORTED` | Correct fields, save the referenced resource, target a dedicated daily budget, or pass `confirm_large_delta=true` for intentional >50% budget changes |
 | 429 | `REQUEST_BUDGET_BUSY` | Honor the `Retry-After` seconds header; capacity is unavailable |
-| 502 | `FACEBOOK_READ_FAILED` | Restore provider access/availability before repeating the read/verification |
+| 502 | `FACEBOOK_READ_FAILED`, `FACEBOOK_WRITE_FAILED`, `FACEBOOK_WRITE_UNKNOWN`, `GOOGLE_READ_FAILED`, `GOOGLE_WRITE_FAILED`, `GOOGLE_WRITE_UNKNOWN`, `TIKTOK_READ_FAILED`, `TIKTOK_WRITE_FAILED`, `TIKTOK_WRITE_UNKNOWN` | Restore provider access for reads/definite failures; for `*_WRITE_UNKNOWN`, inspect provider state before retrying with a new `request_key` |
+| 503 | `PROVIDER_NOT_CONFIGURED` | Configure Google Ads or TikTok Ads server credentials before calling parity mutation routes |
 
 A successfully submitted job can later fail even though submission returned 202. Inspect `error_code`, `error_message`, safe nullable numeric `provider_error_code`/`provider_error_subcode`, and `retry_allowed` on the job:
 

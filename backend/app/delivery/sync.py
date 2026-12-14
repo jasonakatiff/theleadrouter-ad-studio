@@ -1,5 +1,5 @@
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, delete
@@ -96,6 +96,40 @@ def import_status(db, provider, sync, ads, settings):
     check_deadline(sync)
 
 
+EXTRA_ACTION_FIELDS = (
+    "outbound_clicks",
+    "video_thruplay_watched_actions",
+    "video_p25_watched_actions",
+    "video_p50_watched_actions",
+    "video_p75_watched_actions",
+    "video_p95_watched_actions",
+    "video_p100_watched_actions",
+    "video_avg_time_watched_actions",
+)
+RANKING_FIELDS = (
+    "quality_ranking",
+    "engagement_rate_ranking",
+    "conversion_rate_ranking",
+)
+
+
+def extract_extra_metrics(row):
+    extra = {}
+    for field in EXTRA_ACTION_FIELDS:
+        if field in row and row[field] is not None:
+            if not isinstance(row[field], list):
+                raise ProviderError("Facebook returned invalid action metrics")
+            extra[field] = row[field]
+    for field in RANKING_FIELDS:
+        value = row.get(field)
+        if value is not None:
+            if not isinstance(value, str) or len(value) > 64:
+                raise ProviderError("Facebook returned an invalid quality ranking")
+            if value.strip():
+                extra[field] = value.strip()
+    return extra or None
+
+
 def import_performance(db, provider, sync, ads, settings):
     state = sync.report_state
     if not state:
@@ -109,22 +143,27 @@ def import_performance(db, provider, sync, ads, settings):
             or len(currency) != 3
         ):
             raise ProviderError("Facebook returned invalid account metadata")
-        today = utcnow().astimezone(ZoneInfo(timezone_name)).date()
+        now_ts = utcnow()
+        today = now_ts.astimezone(ZoneInfo(timezone_name)).date()
         wide = (
             not sync.last_reconciled_at
-            or utcnow()
+            or now_ts
             >= sync.last_reconciled_at
             + timedelta(hours=settings.reconcile_interval_hours)
         )
         since = today - timedelta(
             days=(settings.reconcile_days if wide else settings.lookback_days) - 1
         )
+        if sync.backfill_since is not None and sync.backfill_since < since:
+            since = sync.backfill_since
+            wide = True
         report_id = provider.start_report(sync.account_id, since, today)
         sync.report_state = dict(
             id=report_id,
             phase="poll",
             since=since.isoformat(),
             until=today.isoformat(),
+            started_at=now_ts.isoformat(),
             currency=currency,
             timezone=timezone_name,
             wide=wide,
@@ -175,12 +214,14 @@ def import_performance(db, provider, sync, ads, settings):
         actions = row.get("actions", [])
         if not isinstance(actions, list) or not isinstance(row.get("action_values", []), list):
             raise ProviderError("Facebook returned invalid action metrics")
+        extra_metrics = extract_extra_metrics(row)
         payload = dict(
             impressions=str(decimal_value(row.get("impressions", "0"), 0)),
             clicks=str(decimal_value(row.get("clicks", "0"), 0)),
             spend=str(decimal_value(row.get("spend", "0"))),
             actions=actions,
             action_values=row.get("action_values", []),
+            extra_metrics=extra_metrics,
         )
         resolved_ws = require_workspace_id(sync.workspace_id)
         statement = insert(StagedInsight).values(
@@ -251,7 +292,21 @@ def import_performance(db, provider, sync, ads, settings):
     sync.report_state = None
     if state["wide"]:
         sync.last_reconciled_at = utcnow()
-    return "catch_up" if any(ad.id not in state["ad_ids"] for ad in ads) else "complete"
+    missing_ads = any(ad.id not in state["ad_ids"] for ad in ads)
+    pending_backfill = False
+    if sync.backfill_since is not None:
+        started_raw = state.get("started_at")
+        started_at = datetime.fromisoformat(started_raw) if started_raw else None
+        covered_range = since <= sync.backfill_since
+        covered_time = sync.backfill_requested_at is None or (
+            started_at is not None and started_at >= sync.backfill_requested_at
+        )
+        if covered_range and covered_time and not missing_ads:
+            sync.backfill_since = None
+            sync.backfill_requested_at = None
+        else:
+            pending_backfill = True
+    return "catch_up" if (missing_ads or pending_backfill) else "complete"
 
 
 def sync_tick(engine, provider_factory=None):

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from datetime import datetime
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from google.ads.googleads.errors import GoogleAdsException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -20,6 +21,22 @@ from app.core.oauth_state import (
 )
 from app.core.token_encryption import decrypt_token, encrypt_token
 from app.database import get_db
+from app.delivery import docs as delivery_docs
+from app.delivery.mutations import (
+    MAX_PG_BIGINT,
+    abort_mutation_intent,
+    begin_mutation_intent,
+    commit_confirmed_mutation,
+    confirm_mutation_intent,
+    find_replayed_mutation_async,
+    lock_mutation_object_async,
+    mark_mutation_uncertain,
+    mutation_fingerprint,
+    parse_strict_minor_int,
+    validate_budget_guardrails,
+    validate_numeric_id,
+)
+from app.delivery.queue import utcnow
 from app.services.google_ads_oauth import (
     GoogleOAuthError,
     build_oauth_url,
@@ -33,11 +50,14 @@ from app.services.google_ads_service import (
     create_campaign as create_google_campaign,
     enable_campaign as enable_google_campaign,
     get_ad_performance,
+    get_campaign_budget as get_google_campaign_budget,
     get_campaign_performance,
     get_valid_access_token,
     list_accessible_customers,
     pause_campaign as pause_google_campaign,
+    update_campaign_budget as update_google_campaign_budget,
 )
+from app.slices.delivery import DeliveryRoute, problem as delivery_problem
 from app.slices.platform import User
 from app.slices.workspace_deps import WorkspaceContext, get_workspace_context
 from app.slices.workspace_scope import require_workspace_id, with_workspace
@@ -510,3 +530,291 @@ async def add_negative_keywords(
         capture_exception(exc, "google_ads.add_negative_keywords")
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=_clean_google_ads_error(exc))
     return result
+
+
+class GoogleCampaignBudgetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    customer_id: str = Field(min_length=1, max_length=40)
+    daily_budget_micros: StrictInt = Field(gt=0, le=MAX_PG_BIGINT)
+    request_key: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=1, max_length=500)
+    confirm_large_delta: StrictBool = False
+
+    @field_validator("customer_id")
+    @classmethod
+    def valid_customer_id(cls, value: str) -> str:
+        cleaned = normalize_customer_id(value)
+        if not cleaned or not cleaned.isdigit():
+            raise ValueError("Invalid customer_id")
+        return cleaned
+
+    @field_validator("request_key", "reason")
+    @classmethod
+    def nonempty_text(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Field cannot be blank")
+        return cleaned
+
+
+class GoogleCampaignBudgetResponse(BaseModel):
+    object_type: Literal["campaign"]
+    object_id: str
+    customer_id: str
+    previous_budget_micros: int
+    daily_budget_micros: int
+    request_key: str
+    replayed: bool
+    updated_at: datetime
+
+
+def _is_google_write_uncertain(exc: Exception) -> bool:
+    if isinstance(exc, GoogleAdsException):
+        error = getattr(exc, "error", None)
+        code = getattr(error, "code", None)
+        if callable(code):
+            code = code()
+        name = getattr(code, "name", str(code or "")).upper()
+        if any(
+            definite in name
+            for definite in (
+                "INVALID_ARGUMENT",
+                "PERMISSION_DENIED",
+                "UNAUTHENTICATED",
+                "NOT_FOUND",
+                "FAILED_PRECONDITION",
+            )
+        ):
+            return False
+        return True
+    return True
+
+
+GOOGLE_PARITY_ERROR_RESPONSES = {
+    401: delivery_docs.ERROR_RESPONSES[401],
+    403: delivery_docs.ERROR_RESPONSES[403],
+    404: delivery_docs.NOT_FOUND[404],
+    409: delivery_docs.CONFLICT[409],
+    422: delivery_docs.ERROR_RESPONSES[422],
+    502: {
+        "model": delivery_docs.DeliveryError,
+        "description": "GOOGLE_READ_FAILED / GOOGLE_WRITE_FAILED / GOOGLE_WRITE_UNKNOWN.",
+    },
+    503: {
+        "model": delivery_docs.DeliveryError,
+        "description": "PROVIDER_NOT_CONFIGURED: Google Ads credentials are not configured on this server.",
+    },
+}
+
+
+agent_router = APIRouter(route_class=DeliveryRoute, dependencies=[Depends(connections_rls_guard)])
+
+
+@agent_router.patch(
+    "/campaigns/{campaign_id}/budget",
+    response_model=GoogleCampaignBudgetResponse,
+    responses=GOOGLE_PARITY_ERROR_RESPONSES,
+    description=(
+        "Requires platform:write and campaigns:write. Idempotently update a dedicated daily Google Ads "
+        "campaign budget in integer micros with a 50% delta guardrail. Rejects explicitly shared and non-DAILY budgets."
+    ),
+)
+async def update_campaign_budget(
+    campaign_id: str,
+    body: GoogleCampaignBudgetRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    current_user: User = Depends(require_permission("campaigns:write")),
+):
+    db = ctx.db
+    ws_id = require_workspace_id(ctx.workspace_id)
+    safe_campaign_id = validate_numeric_id(campaign_id, "campaign_id")
+    fingerprint = mutation_fingerprint(
+        {
+            "platform": "google",
+            "action": "budget_update",
+            "object_type": "campaign",
+            "object_id": safe_campaign_id,
+            "account_id": body.customer_id,
+            "daily_budget_micros": body.daily_budget_micros,
+            "reason": body.reason,
+            "confirm_large_delta": body.confirm_large_delta,
+        }
+    )
+    replayed = await find_replayed_mutation_async(
+        db, current_user.id, body.request_key, fingerprint
+    )
+    if replayed is not None:
+        return replayed
+
+    connection = (
+        with_workspace(db.query(GoogleAdsConnection), ws_id, GoogleAdsConnection)
+        .filter(
+            GoogleAdsConnection.user_id == current_user.id,
+            GoogleAdsConnection.customer_id == body.customer_id,
+            GoogleAdsConnection.is_active.is_(True),
+        )
+        .first()
+    )
+    if not connection:
+        delivery_problem(404, "NOT_FOUND", "Google Ads customer account not found")
+    if not settings.google_ads_enabled:
+        delivery_problem(
+            503,
+            "PROVIDER_NOT_CONFIGURED",
+            "Google Ads is not configured on this server",
+        )
+
+    await lock_mutation_object_async(
+        db, "google", connection.customer_id, "campaign", safe_campaign_id
+    )
+
+    try:
+        try:
+            refresh_token = decrypt_token(connection.encrypted_refresh_token)
+        except ValueError as exc:
+            raise GoogleAdsConnectionError(
+                "Stored Google Ads credentials could not be decrypted; reconnect Google Ads."
+            ) from exc
+        await get_valid_access_token(db, connection, isolate_commit=True)
+        current = await get_google_campaign_budget(
+            refresh_token, connection.customer_id, safe_campaign_id
+        )
+    except GoogleAdsConnectionError as exc:
+        capture_exception(exc, "google_ads.update_campaign_budget")
+        delivery_problem(
+            404 if "not found" in str(exc).lower() else 502,
+            "GOOGLE_READ_FAILED",
+            str(exc),
+        )
+    except GoogleAdsNotConfigured as exc:
+        capture_exception(exc, "google_ads.update_campaign_budget")
+        delivery_problem(503, "PROVIDER_NOT_CONFIGURED", str(exc))
+    except GoogleAdsException as exc:
+        capture_exception(exc, "google_ads.update_campaign_budget")
+        delivery_problem(502, "GOOGLE_READ_FAILED", _clean_google_ads_error(exc))
+
+    if current.get("explicitly_shared") is True:
+        delivery_problem(
+            422,
+            "BUDGET_SHARED_UNSUPPORTED",
+            "This Google Ads campaign uses an explicitly shared budget; single-campaign budget updates are not supported",
+        )
+    period = current.get("period")
+    if period is not None and str(period).strip().upper() not in {"", "DAILY"}:
+        delivery_problem(
+            422,
+            "BUDGET_MODE_UNSUPPORTED",
+            f"Google Ads campaign budget period '{period}' is not supported; only DAILY budgets may be updated",
+        )
+    total_amount_micros = parse_strict_minor_int(
+        current.get("total_amount_micros"),
+        label="total_amount_micros",
+        required=False,
+        error_code="GOOGLE_READ_FAILED",
+    )
+    if total_amount_micros is not None and total_amount_micros > 0:
+        delivery_problem(
+            422,
+            "BUDGET_MODE_UNSUPPORTED",
+            "This Google Ads campaign uses a total/lifetime budget; daily budget updates are not supported",
+        )
+    previous_budget_micros = parse_strict_minor_int(
+        current.get("daily_budget_micros"),
+        label="daily_budget_micros",
+        required=True,
+        error_code="GOOGLE_READ_FAILED",
+    )
+    if previous_budget_micros == 0:
+        delivery_problem(
+            422,
+            "BUDGET_MODE_UNSUPPORTED",
+            "Google Ads campaign does not have a positive daily budget amount",
+        )
+    budget_resource_name = str(current.get("budget_resource_name") or "").strip()
+    if not budget_resource_name:
+        delivery_problem(
+            502,
+            "GOOGLE_READ_FAILED",
+            "Google Ads did not return a campaign budget resource name",
+        )
+
+    await lock_mutation_object_async(
+        db, "google", connection.customer_id, "budget", budget_resource_name
+    )
+
+    validate_budget_guardrails(
+        new_budget_minor=body.daily_budget_micros,
+        previous_budget_minor=previous_budget_micros,
+        min_daily_budget_minor=None,
+        confirm_large_delta=body.confirm_large_delta,
+    )
+
+    intent = begin_mutation_intent(
+        db,
+        platform="google",
+        owner_id=current_user.id,
+        actor_id=current_user.id,
+        account_id=connection.customer_id,
+        object_type="campaign",
+        object_id=safe_campaign_id,
+        action="budget_update",
+        request_key=body.request_key,
+        request_hash=fingerprint,
+        reason=body.reason,
+        previous_budget_minor=previous_budget_micros,
+        new_budget_minor=body.daily_budget_micros,
+        workspace_id=ws_id,
+    )
+
+    try:
+        await update_google_campaign_budget(
+            refresh_token,
+            connection.customer_id,
+            budget_resource_name,
+            body.daily_budget_micros,
+        )
+    except GoogleAdsNotConfigured as exc:
+        abort_mutation_intent(db, intent)
+        capture_exception(exc, "google_ads.update_campaign_budget")
+        delivery_problem(503, "PROVIDER_NOT_CONFIGURED", str(exc))
+    except GoogleAdsException as exc:
+        capture_exception(exc, "google_ads.update_campaign_budget")
+        if _is_google_write_uncertain(exc):
+            mark_mutation_uncertain(db, intent)
+            delivery_problem(502, "GOOGLE_WRITE_UNKNOWN", _clean_google_ads_error(exc))
+        abort_mutation_intent(db, intent)
+        delivery_problem(502, "GOOGLE_WRITE_FAILED", _clean_google_ads_error(exc))
+    except (GoogleAdsConnectionError, Exception) as exc:
+        capture_exception(exc, "google_ads.update_campaign_budget")
+        mark_mutation_uncertain(db, intent)
+        delivery_problem(502, "GOOGLE_WRITE_UNKNOWN", str(exc))
+
+    now_ts = utcnow()
+    response_payload = {
+        "object_type": "campaign",
+        "object_id": safe_campaign_id,
+        "customer_id": connection.customer_id,
+        "previous_budget_micros": previous_budget_micros,
+        "daily_budget_micros": body.daily_budget_micros,
+        "request_key": body.request_key,
+        "replayed": False,
+        "updated_at": now_ts.isoformat().replace("+00:00", "Z"),
+    }
+    confirm_mutation_intent(
+        db,
+        intent,
+        response_payload=response_payload,
+        new_budget_minor=body.daily_budget_micros,
+    )
+    replayed_on_commit = commit_confirmed_mutation(
+        db,
+        intent,
+        write_unknown_code="GOOGLE_WRITE_UNKNOWN",
+        owner_id=current_user.id,
+        request_key=body.request_key,
+        fingerprint=fingerprint,
+    )
+    return replayed_on_commit if replayed_on_commit is not None else response_payload
+
+
+router.include_router(agent_router)

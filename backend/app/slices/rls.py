@@ -19,7 +19,7 @@ RLS_POLICY = "workspace_isolation"
 RLS_SYSTEM_POLICY = "system_maintenance"
 IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 
-# Canonical registry of all 49 workspace-scoped tables with active forced PostgreSQL RLS.
+# Canonical registry of all 50 workspace-scoped tables with active forced PostgreSQL RLS.
 RLS_ENFORCED_TABLES: tuple[str, ...] = (
     "account_snapshots",
     "account_sync_jobs",
@@ -41,6 +41,7 @@ RLS_ENFORCED_TABLES: tuple[str, ...] = (
     "creative_events",
     "customer_profiles",
     "delivery_jobs",
+    "delivery_mutations",
     "delivery_notifications",
     "delivery_post_attempts",
     "delivery_staged_insights",

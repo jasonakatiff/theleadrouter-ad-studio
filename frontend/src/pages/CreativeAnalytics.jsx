@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { usePlatformApi } from '../lib/platformApi';
 import { useWorkspaceData } from '../lib/workspaceApi';
-import { PLATFORM_NAMES, metricNames, fieldName, when } from '../lib/analytics';
+import { PLATFORM_NAMES, metricNames, fieldName, when, formatRate, formatCpm, formatRanking } from '../lib/analytics';
 import { sourceLabel } from '../lib/creatives';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { CreativePicker } from '../components/CreativePicker';
@@ -104,7 +104,14 @@ function Sources({ api }) {
 function DailyReport({ api, query }) {
     const [offset, setOffset] = useState(0);
     const state = useWorkspaceData(api, `/analytics/report?${query}&offset=${offset}`, { poll: false });
-    return <section className="space-y-4" aria-label="Daily performance"><ReadState state={state} /><p className="text-sm text-secondary">Exact imported amounts in each account’s currency and timezone. Today’s results are provisional.</p>{state.data?.data.length === 0 && <p className="studio-panel p-5">No saved daily performance in this period.</p>}{!!state.data?.data.length && <div className="studio-panel overflow-x-auto"><table className="w-full text-sm whitespace-nowrap"><thead><tr>{['Date / account timezone', 'Ad / account', 'Currency', 'Spend', 'Impressions', 'Clicks', 'Conversions', 'Conversion value'].map(label => <th key={label} className="text-left p-3 border-b">{label}</th>)}</tr></thead><tbody>{state.data.data.map(row => <tr key={row.id}><td className="p-3">{row.report_date}<p className="text-xs text-muted">{row.timezone}</p></td><td className="p-3">{row.name}<p className="text-xs text-muted">{PLATFORM_NAMES[row.platform]} · {row.account_name}</p></td>{['currency', 'spend', 'impressions', 'clicks', 'conversions', 'conversion_value'].map(key => <td key={key} className="p-3 tabular-nums">{row[key] ?? 'Unavailable'}</td>)}</tr>)}</tbody></table></div>}<Pages data={state.data} offset={offset} setOffset={setOffset} size={50} /></section>;
+    return <section className="space-y-4" aria-label="Daily performance"><ReadState state={state} /><p className="text-sm text-secondary">Exact imported amounts in each account’s currency and timezone. Today’s results are provisional.</p>{state.data?.data.length === 0 && <p className="studio-panel p-5">No saved daily performance in this period.</p>}{!!state.data?.data.length && <div className="studio-panel overflow-x-auto"><table className="w-full text-sm whitespace-nowrap"><thead><tr>{['Date / account timezone', 'Ad / account', 'Currency', 'Spend', 'CPM', 'Impressions', 'Clicks', 'Outb. CTR', 'Hook / Hold', 'Conversions', 'Conversion value'].map(label => <th key={label} className="text-left p-3 border-b">{label}</th>)}</tr></thead><tbody>{state.data.data.map(row => {
+        const rankings = [
+            row.quality_ranking && `Quality: ${formatRanking(row.quality_ranking)}`,
+            row.engagement_rate_ranking && `Eng: ${formatRanking(row.engagement_rate_ranking)}`,
+            row.conversion_rate_ranking && `Conv: ${formatRanking(row.conversion_rate_ranking)}`,
+        ].filter(Boolean);
+        return <tr key={row.id}><td className="p-3">{row.report_date}<p className="text-xs text-muted">{row.timezone}</p></td><td className="p-3">{row.name}<p className="text-xs text-muted">{PLATFORM_NAMES[row.platform]} · {row.account_name}</p>{rankings.length > 0 && <p className="text-xs text-secondary">{rankings.join(' · ')}</p>}</td><td className="p-3 tabular-nums">{row.currency ?? 'Unavailable'}</td><td className="p-3 tabular-nums">{row.spend ?? 'Unavailable'}</td><td className="p-3 tabular-nums">{formatCpm(row.spend, row.impressions)}</td><td className="p-3 tabular-nums">{row.impressions ?? 'Unavailable'}</td><td className="p-3 tabular-nums">{row.clicks ?? 'Unavailable'}</td><td className="p-3 tabular-nums">{row.outbound_clicks != null ? formatRate(row.outbound_clicks, row.impressions) : '—'}</td><td className="p-3 tabular-nums">{row.video_3s_views != null && Number(row.video_3s_views) > 0 ? `${formatRate(row.video_3s_views, row.impressions)} / ${row.thruplays != null ? formatRate(row.thruplays, row.video_3s_views) : '—'}` : '—'}</td><td className="p-3 tabular-nums">{row.conversions ?? 'Unavailable'}</td><td className="p-3 tabular-nums">{row.conversion_value ?? 'Unavailable'}</td></tr>;
+    })}</tbody></table></div>}<Pages data={state.data} offset={offset} setOffset={setOffset} size={50} /></section>;
 }
 export function CreativeAnalytics() {
     const api = usePlatformApi();

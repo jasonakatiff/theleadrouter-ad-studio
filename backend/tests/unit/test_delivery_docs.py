@@ -23,7 +23,7 @@ def test_delivery_operations_have_typed_success_and_error_responses():
         if path.startswith("/api/v1/delivery/")
         for operation in methods.values()
     ]
-    assert len(operations) == 14
+    assert len(operations) == 25
     for operation in operations:
         assert operation["description"]
         assert operation["security"] == [{"BreadWinnerBearer": []}]
@@ -41,6 +41,22 @@ def test_delivery_operations_have_typed_success_and_error_responses():
     assert legacy["409"]["content"]["application/json"]["schema"]["$ref"].endswith(
         "/LegacyDeliveryConflict"
     )
+
+    parity_ops = [
+        ("/api/v1/google-ads/campaigns/{campaign_id}/budget", "patch"),
+        ("/api/v1/tiktok-ads/campaigns/{campaign_id}/pause", "post"),
+        ("/api/v1/tiktok-ads/campaigns/{campaign_id}/enable", "post"),
+        ("/api/v1/tiktok-ads/campaigns/{campaign_id}/budget", "patch"),
+    ]
+    for path, method in parity_ops:
+        op = schema["paths"][path][method]
+        assert op["description"]
+        responses = op["responses"]
+        assert responses["200"]["content"]["application/json"]["schema"]["$ref"]
+        for status in ["401", "403", "404", "409", "422", "502", "503"]:
+            assert responses[status]["content"]["application/json"]["schema"] == {
+                "$ref": "#/components/schemas/DeliveryError"
+            }
 
 
 def test_documented_job_matches_the_runtime_serializer_and_schema():

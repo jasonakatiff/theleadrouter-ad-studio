@@ -233,25 +233,49 @@ def persist_ad(db, job, fb_ad_id):
                 )
             )
             db.flush()
-    db.execute(
-        insert(ManagedAd)
-        .values(
-            workspace_id=resolved_ws,
-            job_id=job.id,
-            owner_id=job.owner_id,
-            creative_asset_id=job.creative_asset_id,
-            creative_snapshot=job.creative_snapshot,
-            account_id=job.account_id,
-            fb_ad_id=fb_ad_id,
-            fb_adset_id=adset_id,
-            fb_creative_id=creative_id,
-            local_ad_id=local_id,
-            generated_ad_id=job.generated_ad_id,
-            name=job.name,
-            effective_status=None,
+    existing_managed = db.scalar(
+        with_workspace(
+            select(ManagedAd)
+            .where(ManagedAd.account_id == job.account_id, ManagedAd.fb_ad_id == fb_ad_id)
+            .with_for_update(),
+            resolved_ws,
+            ManagedAd,
         )
-        .on_conflict_do_nothing(index_elements=["job_id"])
     )
+    if existing_managed is not None:
+        if existing_managed.job_id is None:
+            existing_managed.job_id = job.id
+            existing_managed.source_kind = "delivery_queue"
+            if existing_managed.local_ad_id is None:
+                existing_managed.local_ad_id = local_id
+            if existing_managed.generated_ad_id is None:
+                existing_managed.generated_ad_id = job.generated_ad_id
+            if (
+                existing_managed.binding_revision == 0
+                and job.creative_snapshot is not None
+            ):
+                existing_managed.creative_asset_id = job.creative_asset_id
+                existing_managed.creative_snapshot = job.creative_snapshot
+    else:
+        db.execute(
+            insert(ManagedAd)
+            .values(
+                workspace_id=resolved_ws,
+                job_id=job.id,
+                owner_id=job.owner_id,
+                creative_asset_id=job.creative_asset_id,
+                creative_snapshot=job.creative_snapshot,
+                account_id=job.account_id,
+                fb_ad_id=fb_ad_id,
+                fb_adset_id=adset_id,
+                fb_creative_id=creative_id,
+                local_ad_id=local_id,
+                generated_ad_id=job.generated_ad_id,
+                name=job.name,
+                effective_status=None,
+            )
+            .on_conflict_do_nothing(index_elements=["job_id"])
+        )
     for kind in ["status", "performance"]:
         db.execute(
             insert(DeliverySync)

@@ -60,6 +60,14 @@ npm run dev
 
 If using a custom interpreter with `--skip-install`, use the paths printed by setup. Open http://localhost:5173 and log in as the installation owner. First login opens the setup wizard. API docs are at http://localhost:8000/api/v1/docs. Stop each process with Ctrl+C when development is complete. Local media remains under `backend/uploads` by default.
 
+## Frontend connection policy
+
+Vite uses `VITE_API_URL` to set the API origin in the browser's connection policy.
+Use `/api/v1` behind the same-origin proxy or a full URL such as
+`https://api.example.com/api/v1` for a separate backend. Without a setting,
+local development uses `http://localhost:8000/api/v1`. Rebuild the static frontend
+after changing the backend domain. The API still needs to allow the frontend origin.
+
 ## Docker Compose
 
 Requires Docker with Compose v2 and a running Docker daemon. Host Python, Node, and PostgreSQL are unnecessary. Configure the four shared settings above in the terminal running Compose; `DATABASE_URL` is wired to the bundled database automatically.

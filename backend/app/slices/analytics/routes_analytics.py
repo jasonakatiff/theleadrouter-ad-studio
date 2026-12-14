@@ -13,6 +13,7 @@ from app.analytics.patterns import analyze_patterns
 from app.analytics.schemas import (
     CreativeLink,
     PatternConfig,
+    PatternMetric,
     SourceConfig,
     SourceCreate,
     SourceEdit,
@@ -622,7 +623,7 @@ def link_creative(
 def patterns(
     platform: Optional[Literal["meta", "google", "tiktok"]] = None,
     account_id: Optional[str] = Query(None, max_length=80),
-    metric: Optional[Literal["cpa", "roas", "ctr"]] = None,
+    metric: Optional[PatternMetric] = None,
     days: Optional[int] = Query(None, ge=7, le=90),
     all_users: bool = False,
     ctx: WorkspaceContext = Depends(get_workspace_context),

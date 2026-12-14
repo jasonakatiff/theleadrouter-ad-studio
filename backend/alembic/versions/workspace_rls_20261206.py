@@ -1,7 +1,7 @@
 """Add workspace_id across business tables, drop cross-slice FKs, and force PostgreSQL RLS.
 
 Revision ID: workspace_rls_20261206
-Revises: feedback_mirror_20261029
+Revises: agent_automation_api_20261213
 """
 
 from alembic import op
@@ -10,7 +10,7 @@ from sqlalchemy import inspect, text
 from app.slices.rls import RLS_ENFORCED_TABLES, ensure_rls_foundation
 
 revision = "workspace_rls_20261206"
-down_revision = "feedback_mirror_20261029"
+down_revision = "agent_automation_api_20261213"
 branch_labels = None
 depends_on = None
 
@@ -33,6 +33,7 @@ ADDITIVE_WORKSPACE_TABLES = (
     "creative_events",
     "customer_profiles",
     "delivery_jobs",
+    "delivery_mutations",
     "delivery_notifications",
     "delivery_post_attempts",
     "delivery_staged_insights",
@@ -119,6 +120,12 @@ WORKSPACE_SCOPED_UNIQUES = (
         "delivery_jobs",
         ("owner_id", "request_key"),
         "uq_delivery_submission",
+        ("workspace_id", "owner_id", "request_key"),
+    ),
+    (
+        "delivery_mutations",
+        ("owner_id", "request_key"),
+        "uq_delivery_mutation_request",
         ("workspace_id", "owner_id", "request_key"),
     ),
     (
@@ -226,6 +233,7 @@ def downgrade():
         if constraint_name in {
             "uq_plugin_release",
             "uq_delivery_submission",
+            "uq_delivery_mutation_request",
             "uq_managed_facebook_ad",
             "uq_delivery_sync",
         }:

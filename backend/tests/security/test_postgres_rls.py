@@ -228,11 +228,11 @@ def test_clear_rls_context_recovers_cleanly_after_aborted_statement():
         engine.dispose()
 
 
-def test_all_49_workspace_tables_enforce_forced_rls_in_live_postgres():
+def test_all_50_workspace_tables_enforce_forced_rls_in_live_postgres():
     from app.database import Base
     import app.models  # noqa: F401
 
-    assert len(RLS_ENFORCED_TABLES) == 49
+    assert len(RLS_ENFORCED_TABLES) == 50
     engine = _isolated_engine()
     try:
         with engine.begin() as conn:

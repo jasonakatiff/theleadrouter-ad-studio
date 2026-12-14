@@ -1,11 +1,11 @@
 """Layer 4: Cross-workspace HTTP and PostgreSQL Row-Level Security isolation gate.
 
-Proves across all domain slices and all 49 RLS-enforced tables that:
+Proves across all domain slices and all 50 RLS-enforced tables that:
 1. A non-member supplying X-Workspace-ID receives 404 before reaching slice handlers.
 2. Workspace Beta (and default unscoped v1 sessions) can neither list, read, update, nor
    delete Workspace Alpha records across Catalog, Research, Connections, Plugins,
    Creative Studio, Delivery, and Analytics.
-3. PostgreSQL's forced RLS policy hides Workspace Alpha rows across all 49 workspace
+3. PostgreSQL's forced RLS policy hides Workspace Alpha rows across all 50 workspace
    tables even under raw SQL without a WHERE filter.
 4. Enforces a hard execution floor so a zero-executed run is always a failure.
 """
@@ -220,7 +220,7 @@ def test_cross_workspace_http_and_postgres_rls_isolation():
             assert client.delete(f"/api/v1/research/verticals/{vert_id}", headers=beta_headers).status_code == 404
             checks_executed += 2
 
-            # 4. Raw PostgreSQL forced RLS check across ALL 49 workspace tables
+            # 4. Raw PostgreSQL forced RLS check across ALL 50 workspace tables
             with SessionFactory() as rls_db:
                 activate_workspace_rls(rls_db, ws_beta)
                 for tbl in RLS_ENFORCED_TABLES:

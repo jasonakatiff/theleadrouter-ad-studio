@@ -1,5 +1,31 @@
-from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import re
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+CUSTOM_TAG_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+MAX_CUSTOM_TAGS = 32
+
+
+def validate_custom_tags(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise ValueError("custom_tags must be a JSON object mapping string keys to string values")
+    if len(value) > MAX_CUSTOM_TAGS:
+        raise ValueError(f"custom_tags supports at most {MAX_CUSTOM_TAGS} keys")
+    cleaned: dict[str, str] = {}
+    for key, raw_val in value.items():
+        if not isinstance(key, str) or not CUSTOM_TAG_KEY_RE.fullmatch(key):
+            raise ValueError(
+                f"Invalid custom_tags key {key!r}: must match ^[a-z][a-z0-9_]{{0,63}}$"
+            )
+        if not isinstance(raw_val, str):
+            raise ValueError(f"custom_tags[{key!r}] must be a string")
+        trimmed = raw_val.strip()
+        if not trimmed or len(trimmed) > 200:
+            raise ValueError(
+                f"custom_tags[{key!r}] must be 1..200 non-whitespace characters"
+            )
+        cleaned[key] = trimmed
+    return cleaned
 
 
 class CreativeMetadata(BaseModel):
@@ -25,7 +51,32 @@ class CreativeMetadata(BaseModel):
 class MetadataEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(ge=1)
-    metadata: CreativeMetadata
+    metadata: Optional[CreativeMetadata] = None
+    custom_tags: Optional[dict[str, Any]] = None
+    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+
+    @field_validator("custom_tags")
+    @classmethod
+    def check_custom_tags(cls, value):
+        if value is None:
+            return None
+        return validate_custom_tags(value)
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, value):
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("name cannot be blank")
+        return cleaned[:255]
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if self.metadata is None and self.custom_tags is None and self.name is None:
+            raise ValueError("Provide metadata, custom_tags, or name to update")
+        return self
 
 
 class CreativeGroupRequest(BaseModel):

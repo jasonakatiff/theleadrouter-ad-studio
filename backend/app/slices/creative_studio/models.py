@@ -153,6 +153,9 @@ class CreativeAsset(Base):
     thumbnail_url = Column(Text)
     generation_context = Column(JSON, nullable=False, default=dict, server_default="{}")
     metadata_values = Column(JSON, nullable=False, default=dict, server_default="{}")
+    custom_tags = Column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'::json")
+    )
     metadata_revision = Column(Integer, nullable=False, default=0, server_default="0")
     analysis_status = Column(
         String(20), nullable=False, default="pending", server_default="pending"

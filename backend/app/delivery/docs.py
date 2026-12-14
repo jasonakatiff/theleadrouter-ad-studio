@@ -134,6 +134,7 @@ class DeliveryReportRow(BaseModel):
     name: str
     account_id: str
     fb_ad_id: str
+    fb_adset_id: str | None = None
     launched_by_id: str | None
     launched_by_name: str | None
     creative_created_by_name: str | None
@@ -147,11 +148,89 @@ class DeliveryReportRow(BaseModel):
     clicks: str
     spend: str = Field(description="Exact decimal string in account currency.")
     actions: list[Any]
+    action_values: list[Any] | None = None
+    extra_metrics: dict[str, Any] | None = None
     imported_at: datetime
 
 
 class DeliveryReportResult(DeliveryList[DeliveryReportRow]):
     dataset: str
+
+
+class DeliveryReportViewResult(BaseModel):
+    id: str
+    name: str
+    columns: list[str]
+    days: Literal[7, 14, 28, 30, 90]
+    group_by: Literal["ad", "daily"]
+    sort_by: str
+    sort_dir: Literal["asc", "desc"]
+    status_filter: Literal["all", "active", "paused", "pending", "issues"]
+    conversion_event: Literal[
+        "offsite_conversion.fb_pixel_lead",
+        "offsite_conversion.fb_pixel_purchase",
+        "lead",
+        "purchase",
+    ]
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class DeliveryReportViewsResult(BaseModel):
+    views: list[DeliveryReportViewResult]
+    default_view_id: str | None
+
+
+class DeliveryReportViewDeleteResult(BaseModel):
+    id: str
+    deleted: bool
+
+
+class DeliveryMetaStatusMutationResult(BaseModel):
+    object_type: Literal["ad", "adset", "campaign"]
+    object_id: str
+    account_id: str
+    previous_status: str | None
+    status: Literal["ACTIVE", "PAUSED"]
+    effective_status: str | None
+    request_key: str
+    replayed: bool
+    updated_at: datetime
+
+
+class DeliveryMetaBudgetMutationResult(BaseModel):
+    object_type: Literal["adset", "campaign"]
+    object_id: str
+    account_id: str
+    previous_budget_minor: int | None
+    daily_budget_minor: int
+    min_daily_budget_minor: int | None
+    request_key: str
+    replayed: bool
+    updated_at: datetime
+
+
+class DeliveryManagedAdResult(BaseModel):
+    id: str
+    job_id: str | None
+    source_kind: Literal["delivery_queue", "external_adopted"]
+    owner_id: str | None
+    account_id: str
+    fb_ad_id: str
+    fb_adset_id: str
+    fb_creative_id: str
+    name: str
+    effective_status: str | None
+    status_synced_at: datetime | None
+    creative_asset_id: str | None
+    creative_snapshot: dict[str, Any] | None
+    binding_revision: int
+    linked_by_id: str | None
+    linked_at: datetime | None
+    created_at: datetime
+    adopted: bool | None = None
+    sync_coalesced: bool | None = None
 
 
 ERROR_RESPONSES = {

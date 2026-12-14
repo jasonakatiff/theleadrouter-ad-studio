@@ -729,10 +729,15 @@ def restart_sync(
 )
 def report(
     days: int = Query(7, ge=1, le=90),
-    limit: int = Query(50, ge=1, le=100),
+    account_id: Optional[str] = Query(None, max_length=80),
+    fb_ad_id: Optional[str] = Query(None, max_length=80),
+    limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
+    from app.analytics.reporting import extract_meta_funnel_metrics
+    from app.delivery.mutations import normalize_meta_account_id, validate_numeric_id
+
     account_today = cast(
         func.timezone(
             AdInsight.account_timezone, literal(_now(), type_=DateTime(timezone=True))
@@ -752,6 +757,14 @@ def report(
     )
     if not ctx.user.has_role("admin"):
         statement = statement.where(ManagedAd.owner_id == ctx.user.id)
+    if account_id:
+        statement = statement.where(
+            ManagedAd.account_id == normalize_meta_account_id(account_id)
+        )
+    if fb_ad_id:
+        statement = statement.where(
+            ManagedAd.fb_ad_id == validate_numeric_id(fb_ad_id, "fb_ad_id")
+        )
     total = ctx.db.scalar(select(func.count()).select_from(statement.subquery()))
     rows = ctx.db.execute(
         statement.order_by(AdInsight.report_date.desc(), ManagedAd.name, AdInsight.id)
@@ -774,8 +787,17 @@ def report(
             "name": ad.name,
             "account_id": ad.account_id,
             "fb_ad_id": ad.fb_ad_id,
-            "launched_by_id": ad.owner_id,
-            "launched_by_name": names.get(ad.owner_id),
+            "fb_adset_id": ad.fb_adset_id,
+            "launched_by_id": (
+                ad.owner_id
+                if ad.source_kind != "external_adopted" and ad.job_id is not None
+                else None
+            ),
+            "launched_by_name": (
+                names.get(ad.owner_id)
+                if ad.source_kind != "external_adopted" and ad.job_id is not None
+                else None
+            ),
             "creative_created_by_name": names.get(
                 (ad.creative_snapshot or {}).get("created_by_id")
             ),
@@ -789,8 +811,20 @@ def report(
             "clicks": str(insight.clicks),
             "spend": str(insight.spend),
             "actions": insight.actions,
+            "action_values": insight.action_values,
+            "extra_metrics": insight.extra_metrics,
+            **extract_meta_funnel_metrics(insight.actions, insight.extra_metrics),
             "imported_at": insight.imported_at,
         }
         for insight, ad in rows
     ]
     return {**page(data, total, limit, offset), "dataset": config.DATASET}
+
+
+from .routes_mutations import (  # noqa: E402
+    _load_report_views,
+    _save_report_views,
+    mutations_router as _mutations_router,
+)
+
+delivery_router.include_router(_mutations_router)

@@ -3,6 +3,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { browserPolicy } from './browserPolicy.js'
 
 const frontendRoot = path.dirname(fileURLToPath(import.meta.url))
 
@@ -17,7 +18,7 @@ const frontendRoot = path.dirname(fileURLToPath(import.meta.url))
 const backendProxyTarget = process.env.DEV_API_PROXY_TARGET || process.env.VITE_BACKEND_PROXY_TARGET || 'http://localhost:8000'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), browserPolicy()],
   resolve: {
     alias: {
       '@': path.resolve(frontendRoot, './src'),

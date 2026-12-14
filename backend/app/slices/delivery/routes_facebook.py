@@ -398,11 +398,12 @@ def read_pixels(
 @facebook_router.get("/pages")
 def read_pages(
     ad_account_id: Optional[str] = None,
+    refresh: bool = False,
     service: FacebookService = Depends(get_facebook_service),
     _current_user: User = Depends(get_current_active_user),
 ):
     try:
-        return service.get_pages(ad_account_id)
+        return service.get_pages(ad_account_id, force_refresh=refresh)
     except Exception as exc:
         raise_if_budget_busy(exc)
         _capture(exc, "facebook.read_pages")

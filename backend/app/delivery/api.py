@@ -5,6 +5,8 @@ from app.delivery.provider import DeliveryProvider
 from app.delivery.queue import utcnow
 from app.slices.delivery import (
     DeliveryRoute,
+    _load_report_views,
+    _save_report_views,
     delivery_router as router,
     job_json,
     owned_workspace_job,
@@ -16,6 +18,8 @@ from app.slices.delivery import (
 __all__ = [
     "DeliveryProvider",
     "DeliveryRoute",
+    "_load_report_views",
+    "_save_report_views",
     "job_json",
     "owned_workspace_job",
     "page",

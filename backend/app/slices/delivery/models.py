@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -314,11 +315,20 @@ class ManagedAd(Base):
     workspace_id = Column(String(64), nullable=False, default="default", server_default="default", index=True)
     id = Column(String(36), primary_key=True, default=new_id)
     job_id = Column(
-        String(36), ForeignKey("delivery_jobs.id"), nullable=False, unique=True
+        String(36), ForeignKey("delivery_jobs.id"), nullable=True, unique=True
+    )
+    source_kind = Column(
+        String(24),
+        nullable=False,
+        default="delivery_queue",
+        server_default="delivery_queue",
     )
     owner_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"))
     creative_asset_id = Column(String)
     creative_snapshot = Column(JSON)
+    binding_revision = Column(Integer, nullable=False, default=0, server_default="0")
+    linked_by_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"))
+    linked_at = Column(DateTime(timezone=True))
     account_id = Column(String(80), nullable=False)
     fb_ad_id = Column(String(80), nullable=False)
     fb_adset_id = Column(String(80), nullable=False)
@@ -335,6 +345,68 @@ class ManagedAd(Base):
     )
     __table_args__ = (
         UniqueConstraint("workspace_id", "account_id", "fb_ad_id", name="uq_managed_facebook_ad"),
+        CheckConstraint(
+            "source_kind IN ('delivery_queue', 'external_adopted')",
+            name="ck_managed_ad_source_kind",
+        ),
+    )
+
+
+class DeliveryMutation(Base):
+    __tablename__ = "delivery_mutations"
+    workspace_id = Column(String(64), nullable=False, default="default", server_default="default", index=True)
+    id = Column(String(36), primary_key=True, default=new_id)
+    platform = Column(String(16), nullable=False)
+    owner_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"))
+    actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"))
+    account_id = Column(String(80), nullable=False)
+    object_type = Column(String(24), nullable=False)
+    object_id = Column(String(80), nullable=False)
+    action = Column(String(32), nullable=False)
+    status = Column(
+        String(24),
+        nullable=False,
+        default="confirmed",
+        server_default="confirmed",
+    )
+    request_key = Column(String(160), nullable=False)
+    request_hash = Column(String(64), nullable=False)
+    previous_status = Column(String(80))
+    new_status = Column(String(80))
+    previous_budget_minor = Column(BigInteger)
+    new_budget_minor = Column(BigInteger)
+    reason = Column(String(500), nullable=False)
+    response_payload = Column(JSON, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id", "owner_id", "request_key", name="uq_delivery_mutation_request"
+        ),
+        CheckConstraint(
+            "platform IN ('meta','google','tiktok')",
+            name="ck_delivery_mutation_platform",
+        ),
+        CheckConstraint(
+            "object_type IN ('ad','adset','campaign')",
+            name="ck_delivery_mutation_object_type",
+        ),
+        CheckConstraint(
+            "action IN ('status_update','budget_update')",
+            name="ck_delivery_mutation_action",
+        ),
+        CheckConstraint(
+            "status IN ('pending','confirmed','uncertain')",
+            name="ck_delivery_mutation_status",
+        ),
+        Index(
+            "ix_delivery_mutations_account_object",
+            "platform",
+            "account_id",
+            "object_id",
+            "created_at",
+        ),
     )
 
 
@@ -355,6 +427,8 @@ class DeliverySync(Base):
     run_started_at = Column(DateTime(timezone=True))
     last_success_at = Column(DateTime(timezone=True))
     last_reconciled_at = Column(DateTime(timezone=True))
+    backfill_since = Column(Date)
+    backfill_requested_at = Column(DateTime(timezone=True))
     error_message = Column(Text)
     report_state = Column(JSON)
     __table_args__ = (
@@ -378,6 +452,7 @@ class AdInsight(Base):
     spend = Column(Numeric(24, 6), nullable=False)
     actions = Column(JSON, nullable=False, default=list)
     action_values = Column(JSON, nullable=True)
+    extra_metrics = Column(JSON, nullable=True)
     imported_at = Column(DateTime(timezone=True), nullable=False)
     __table_args__ = (
         UniqueConstraint(

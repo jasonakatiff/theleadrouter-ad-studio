@@ -11,6 +11,7 @@ from .models import (
     CampaignPreference,
     CampaignPreset,
     DeliveryJob,
+    DeliveryMutation,
     DeliveryNotification,
     DeliveryPostAttempt,
     DeliverySettings,
@@ -34,6 +35,7 @@ __all__ = [
     "DELIVERY_JOB_STATUSES",
     "DELIVERY_JOB_TRANSITIONS",
     "DeliveryJob",
+    "DeliveryMutation",
     "DeliveryNotification",
     "DeliveryPostAttempt",
     "DeliveryRoute",
@@ -52,6 +54,8 @@ __all__ = [
     "SelectMetaAccountRequest",
     "SettingsRoute",
     "StagedInsight",
+    "_load_report_views",
+    "_save_report_views",
     "campaign_settings_module",
     "campaign_settings_router",
     "can_transition_delivery_job",
@@ -101,6 +105,8 @@ _SERVICE_ATTRS = {
 }
 _HTTP_ROUTE_ATTRS = {
     "DeliveryRoute",
+    "_load_report_views",
+    "_save_report_views",
     "delivery_router",
     "job_json",
     "owned_workspace_job",

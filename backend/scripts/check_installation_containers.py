@@ -27,6 +27,16 @@ def wait_for(check, label, seconds=120):
     raise RuntimeError(f"Timed out waiting for {label}")
 
 
+def check_frontend_policy(frontend_url):
+    with urlopen(frontend_url + "/setup", timeout=5) as response:
+        assert response.headers["Cache-Control"] == "no-store"
+        assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+        html = response.read().decode()
+        assert html.index("script-src 'self';") < html.index("<script")
+        connections = html.split("connect-src ", 1)[1].split(";", 1)[0]
+        assert "https://*.railway.app" not in connections
+
+
 def main():
     tag = sys.argv[1]
     prefix = f"test-installation-{uuid4().hex[:10]}"
@@ -127,6 +137,7 @@ def main():
                 return response.status == 200 and b'<div id="root">' in response.read()
 
         wait_for(frontend_ready, "frontend assigned port and SPA fallback")
+        check_frontend_policy(frontend_url)
         print("PASS: four containers, fresh migration, one-time owner, encrypted Settings key, worker heartbeat, restart, media persistence and frontend SPA.")
         print("No AI provider was contacted. Railway provisioning, HTTPS/domain wiring and live generation remain separate checks.")
     except Exception:

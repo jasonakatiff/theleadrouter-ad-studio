@@ -1,19 +1,26 @@
 """Creative library upload, analysis, revision history, and archival router."""
 
+import json
 from pathlib import Path
 import shutil
 import sys
 from typing import Annotated, Any, Literal, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy import func, select
 
 from app.core.deps import require_permission
 from app.core.rate_limit import limiter
 from app.creatives.analysis import MODEL, analyze_media, failure_message
 from app.creatives.grouping import suggest_creative_groups
-from app.creatives.schemas import CreativeGroupRequest, CreativeMetadata, MetadataEdit
+from app.creatives.schemas import (
+    CUSTOM_TAG_KEY_RE,
+    CreativeGroupRequest,
+    CreativeMetadata,
+    MetadataEdit,
+    validate_custom_tags,
+)
 from app.slices.delivery import DeliveryRoute, page, problem
 from app.slices.platform import User
 from app.slices.workspace_deps import WorkspaceContext, get_workspace_context
@@ -122,6 +129,7 @@ def asset_json(db, asset: CreativeAsset, user: Any) -> dict[str, Any]:
         "registered_by_id": asset.registered_by_id,
         "created_at": asset.created_at,
         "metadata": asset.metadata_values,
+        "custom_tags": asset.custom_tags or {},
         "metadata_revision": asset.metadata_revision,
         "generation_context": asset.generation_context,
         "analysis_status": asset.analysis_status,
@@ -168,10 +176,18 @@ def list_assets(
     search: str = Query("", max_length=200),
     source_type: Optional[Literal["system_generated", "external_upload"]] = None,
     created_by_id: Optional[str] = None,
+    tag_key: Optional[str] = Query(None, max_length=64),
+    tag_value: Optional[str] = Query(None, max_length=200),
     limit: int = Query(24, ge=1, le=100),
     offset: int = Query(0, ge=0),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
+    if (tag_key is None) != (tag_value is None):
+        problem(
+            422,
+            "VALIDATION_ERROR",
+            "Both tag_key and tag_value must be provided together",
+        )
     statement = with_workspace(
         select(CreativeAsset).where(CreativeAsset.archived_at.is_(None)),
         ctx.workspace_id,
@@ -183,6 +199,19 @@ def list_assets(
         statement = statement.where(CreativeAsset.source_type == source_type)
     if created_by_id:
         statement = statement.where(CreativeAsset.created_by_id == created_by_id)
+    if tag_key is not None and tag_value is not None:
+        if not CUSTOM_TAG_KEY_RE.fullmatch(tag_key):
+            problem(
+                422,
+                "VALIDATION_ERROR",
+                "Invalid tag_key: must match ^[a-z][a-z0-9_]{0,63}$",
+            )
+        cleaned_tag_value = tag_value.strip()
+        if not cleaned_tag_value:
+            problem(422, "VALIDATION_ERROR", "tag_value cannot be blank")
+        statement = statement.where(
+            CreativeAsset.custom_tags.op("->>")(tag_key) == cleaned_tag_value
+        )
     total = ctx.db.scalar(select(func.count()).select_from(statement.subquery()))
     assets = ctx.db.scalars(
         statement.order_by(CreativeAsset.created_at.desc(), CreativeAsset.id)
@@ -195,26 +224,54 @@ def list_assets(
 @creatives_router.post("/uploads", status_code=201)
 def upload_asset(
     file: UploadFile = File(Ellipsis),
+    name: Optional[str] = Form(default=None),
+    custom_tags_json: Optional[str] = Form(default=None),
     user: User = Depends(require_permission("campaigns:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
+    parsed_tags = {}
+    if custom_tags_json is not None and custom_tags_json.strip():
+        try:
+            raw_tags = json.loads(custom_tags_json)
+        except ValueError:
+            problem(422, "VALIDATION_ERROR", "custom_tags_json must be valid JSON")
+        try:
+            parsed_tags = validate_custom_tags(raw_tags)
+        except ValueError as exc:
+            problem(422, "VALIDATION_ERROR", str(exc))
+
+    asset_name = Path(file.filename or "Uploaded creative").name[:255]
+    if name is not None:
+        cleaned_name = " ".join(name.split())
+        if not cleaned_name or len(cleaned_name) > 255:
+            problem(422, "VALIDATION_ERROR", "name must be 1..255 characters")
+        asset_name = cleaned_name
+
     upload_fn = _shim("app.creatives.api", "store_upload", store_upload)
     ws_id = require_workspace_id(ctx.workspace_id)
     url = upload_fn(file)
     content_type = file.content_type or ""
     asset = CreativeAsset(
         workspace_id=ws_id,
-        name=Path(file.filename or "Uploaded creative").name[:255],
+        name=asset_name,
         source_type="external_upload",
         media_url=url,
         media_type="video" if content_type.startswith("video/") else "image",
         created_by_id=user.id,
         registered_by_id=user.id,
         metadata_values=CreativeMetadata().model_dump(),
+        custom_tags=parsed_tags,
     )
     ctx.db.add(asset)
     ctx.db.flush()
-    record_creative_event(ctx.db, asset, user.id, "uploaded", workspace_id=ws_id)
+    record_creative_event(
+        ctx.db,
+        asset,
+        user.id,
+        "uploaded",
+        {"custom_tags": parsed_tags} if parsed_tags else None,
+        workspace_id=ws_id,
+    )
     ctx.db.commit()
     return asset_json(ctx.db, asset, user)
 
@@ -416,18 +473,32 @@ def edit(
             "Creative changed or analysis is incomplete; reload before editing",
         )
     previous = asset.metadata_values
-    asset.metadata_values = data.metadata.model_dump()
+    previous_tags = asset.custom_tags or {}
+    previous_name = asset.name
+    if data.metadata is not None:
+        asset.metadata_values = data.metadata.model_dump()
+    if data.custom_tags is not None:
+        asset.custom_tags = data.custom_tags
+    if data.name is not None:
+        asset.name = data.name
     asset.metadata_revision += 1
+    details = {
+        "revision": asset.metadata_revision,
+        "before": previous,
+        "metadata": asset.metadata_values,
+    }
+    if data.custom_tags is not None:
+        details["before_custom_tags"] = previous_tags
+        details["custom_tags"] = asset.custom_tags
+    if data.name is not None:
+        details["before_name"] = previous_name
+        details["name"] = asset.name
     record_creative_event(
         ctx.db,
         asset,
         user.id,
         "metadata_edited",
-        {
-            "revision": asset.metadata_revision,
-            "before": previous,
-            "metadata": asset.metadata_values,
-        },
+        details,
         workspace_id=ws_id,
     )
     ctx.db.commit()
