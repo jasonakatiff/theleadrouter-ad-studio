@@ -1,23 +1,47 @@
-"""Public, credential-free documentation generated from the running API contract."""
+"""Documentation endpoints generated from the running API contract."""
 
 import io
 import json
-import os
 from pathlib import Path
+from typing import Optional
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
+from fastapi.security import HTTPAuthorizationCredentials
+
+from app.core.config import settings
+from app.core.deps import bearer_scheme, get_current_active_user, get_current_user
+from app.database import get_db
 
 router = APIRouter()
 DOCS = Path(__file__).resolve().parents[2] / "docs"
+
+
+async def _require_docs_access(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> None:
+    if settings.PUBLIC_DOCS_ENABLED:
+        return
+    db_provider = request.app.dependency_overrides.get(get_db, get_db)
+    gen = db_provider()
+    db = next(gen)
+    try:
+        user = await get_current_user(request=request, credentials=credentials, db=db)
+        await get_current_active_user(current_user=user)
+    finally:
+        try:
+            next(gen)
+        except StopIteration:
+            pass
 
 
 def available_docs():
     return {path.stem: path for path in sorted(DOCS.glob("*.md"))}
 
 
-@router.get("/docs")
+@router.get("/docs", dependencies=[Depends(_require_docs_access)])
 def list_docs():
     return {
         "data": [
@@ -31,7 +55,7 @@ def list_docs():
     }
 
 
-@router.get("/docs/{slug}", response_class=Response)
+@router.get("/docs/{slug}", response_class=Response, dependencies=[Depends(_require_docs_access)])
 def read_doc(slug: str, download: bool = False):
     path = available_docs().get(slug)
     if path is None:
@@ -63,7 +87,7 @@ def endpoint_index(schema):
     return "\n".join(lines) + "\n"
 
 
-@router.get("/download", response_class=Response)
+@router.get("/download", response_class=Response, dependencies=[Depends(_require_docs_access)])
 def download_bundle(request: Request):
     schema = request.app.openapi()
     output = io.BytesIO()
@@ -78,7 +102,6 @@ def download_bundle(request: Request):
                 {
                     "application": schema["info"]["title"],
                     "version": schema["info"]["version"],
-                    "commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA", None),
                 }
             ),
         )

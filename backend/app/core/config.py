@@ -14,6 +14,12 @@ class Settings:
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
     PUBLIC_API_URL: str = os.getenv("PUBLIC_API_URL", "").rstrip("/")
+    PUBLIC_DOCS_ENABLED: bool = os.getenv("PUBLIC_DOCS_ENABLED", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
 
     # Database - PostgreSQL Required
     DATABASE_URL: str = os.getenv("DATABASE_URL")

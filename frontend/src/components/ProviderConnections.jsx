@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useInstallation } from '../context/InstallationContext';
 import { useToast } from '../context/ToastContext';
 import ConfirmationModal from './ConfirmationModal';
+import { safeExternalUrl } from '../utils/safeUrl';
 
 const STATUS_LABELS = {
     not_configured: 'Not connected', saved_unverified: 'Saved, not yet verified', connected: 'Connected',
@@ -75,7 +76,7 @@ function ProviderCard({ provider, onChange }) {
         <details className="text-sm text-secondary mb-4">
             <summary className="cursor-pointer text-foreground font-medium">How to get your {provider.name} key</summary>
             <ol className="list-decimal pl-5 space-y-2 my-3">{provider.guide.map(step => <li key={step}>{step}</li>)}</ol>
-            <a href={provider.key_url} target="_blank" rel="noopener noreferrer" className="text-brand-ink inline-flex items-center gap-1">Open {provider.name} key settings <ExternalLink size={14} /></a>
+            {safeExternalUrl(provider.key_url) && <a href={safeExternalUrl(provider.key_url)} target="_blank" rel="noopener noreferrer" className="text-brand-ink inline-flex items-center gap-1">Open {provider.name} key settings <ExternalLink size={14} /></a>}
         </details>
         <form onSubmit={event => { event.preventDefault(); act('save'); }}>
             <label className="block text-sm font-medium mb-2" htmlFor={id}>{provider.name} API key</label>
