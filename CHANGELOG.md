@@ -1,5 +1,19 @@
 # Changelog
 
+## Browser, API and build hardening — unreleased
+
+Ad Studio now tells browsers to load production scripts from the app itself and
+connect to the configured backend instead of every Railway domain. Both Nginx
+builds deny framing and tell caches to discard the HTML shell. The same-origin
+proxy preserves ports on redirects and routes media requests to the backend.
+
+API responses default to `no-store`. OAuth callbacks suppress referrers.
+All GitHub Actions references use commit hashes and checkouts leave no credentials
+in the local Git configuration.
+
+[Plan and local verification](docs/plans/browser-api-ci-hardening.md) cover
+PostgreSQL, the frontend build, and the owner journey with simulated AI.
+
 ## In-app feedback becomes durable and reaches the project board — 2026-10-29
 
 Feedback submitted in the app was written only as a telemetry event, so it inherited
