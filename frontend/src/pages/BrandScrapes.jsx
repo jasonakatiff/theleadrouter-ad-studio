@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useToast } from '../context/ToastContext';
 import { createBrandScrape, getBrandScrapes, getBrandScrape, deleteBrandScrape } from '../api/research';
 import { Search, Trash2, ChevronDown, ChevronRight, ExternalLink, Image, Video, Loader2, RefreshCw } from 'lucide-react';
+import { safeExternalUrl } from '../utils/safeUrl';
 
 const BrandScrapes = () => {
     const { showSuccess, showError, showInfo } = useToast();
@@ -339,9 +340,9 @@ const BrandScrapes = () => {
                                                                     <span className="text-xs font-medium text-highlight truncate">
                                                                         {ad.page_name}
                                                                     </span>
-                                                                    {ad.page_link && (
+                                                                    {safeExternalUrl(ad.page_link) && (
                                                                         <a
-                                                                            href={ad.page_link}
+                                                                            href={safeExternalUrl(ad.page_link)}
                                                                             target="_blank"
                                                                             rel="noopener noreferrer"
                                                                             className="text-highlight hover:text-highlight flex-shrink-0"
@@ -372,9 +373,9 @@ const BrandScrapes = () => {
                                                                 <span className="text-xs text-faint">
                                                                     {ad.start_date || 'Unknown date'}
                                                                 </span>
-                                                                {ad.ad_link && (
+                                                                {safeExternalUrl(ad.ad_link) && (
                                                                     <a
-                                                                        href={ad.ad_link}
+                                                                        href={safeExternalUrl(ad.ad_link)}
                                                                         target="_blank"
                                                                         rel="noopener noreferrer"
                                                                         className="text-brand-ink hover:text-brand-ink"

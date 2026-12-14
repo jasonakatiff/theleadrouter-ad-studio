@@ -16,7 +16,10 @@ export function browserPolicy() {
     },
     transformIndexHtml(html, { server }) {
       if (origin) {
-        html = html.replace("connect-src 'self'", `connect-src 'self' ${origin}`)
+        html = html
+          .replace("connect-src 'self'", `connect-src 'self' ${origin}`)
+          .replace("img-src 'self'", `img-src 'self' ${origin}`)
+          .replace("media-src 'self'", `media-src 'self' ${origin}`)
       }
       // React Refresh injects an inline preamble during development.
       return server ? html.replace("script-src 'self';", "script-src 'self' 'unsafe-inline';") : html

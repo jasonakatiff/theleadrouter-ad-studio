@@ -11,6 +11,7 @@ import ProductSelectionStep from '../components/steps/ProductSelectionStep';
 import ProfileSelectionStep from '../components/steps/ProfileSelectionStep';
 import StyleSelector from '../components/StyleSelector';
 import { resolveMediaUrl } from '../utils/mediaUrl';
+import { safeMediaHref } from '../utils/safeUrl';
 import { LeadRouterBrief } from '../components/LeadRouterDefault';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
@@ -1544,7 +1545,7 @@ function ImageGenerationStep({ generatedImages, wizardData, selectedCopy, onBack
 
                                     {/* Download Button */}
                                     <a
-                                        href={viewedImage.url}
+                                        href={safeMediaHref(viewedImage.url) || undefined}
                                         download={`ad-${viewedImage.size}-${Date.now()}.png`}
                                         target="_blank"
                                         rel="noopener noreferrer"

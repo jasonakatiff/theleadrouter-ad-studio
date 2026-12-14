@@ -5,6 +5,7 @@ import { useBrands } from '../context/BrandContext';
 import { useInstallation } from '../context/InstallationContext';
 import { usePlatformApi, downloadBlob } from '../lib/platformApi';
 import { resolveMediaUrl } from '../utils/mediaUrl';
+import { safeMediaHref } from '../utils/safeUrl';
 import { SearchableSelect } from './SearchableSelect';
 
 export function FirstInstallationAd({ onCreated }) {
@@ -103,7 +104,7 @@ export function FirstInstallationAd({ onCreated }) {
         </form>}
         {pending && <p className="text-secondary flex items-center gap-2" role="status"><Loader2 size={17} className="animate-spin" />{pending}</p>}
         {error && <div role="alert" className="text-danger text-sm space-y-2"><p>{error}</p>
-            {recovery && <a href={recovery} className="underline" target="_blank" rel="noopener noreferrer">Download the generated image before its provider link expires</a>}
+            {safeMediaHref(recovery) && <a href={safeMediaHref(recovery)} className="underline" target="_blank" rel="noopener noreferrer">Download the generated image before its provider link expires</a>}
         </div>}
         {asset && <div className="grid sm:grid-cols-2 gap-6 items-start">
             <img className="w-full rounded-lg border border-line" src={asset.url} alt="Your first generated product ad" />
