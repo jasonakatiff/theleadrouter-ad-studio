@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { browserPolicy } from './browserPolicy.js'
 
 // https://vite.dev/config/
 // SECURITY WARNING: Never expose API keys via import.meta.env.VITE_*
@@ -13,7 +14,7 @@ import react from '@vitejs/plugin-react'
 const backendProxyTarget = process.env.DEV_API_PROXY_TARGET || process.env.VITE_BACKEND_PROXY_TARGET || 'http://localhost:8000'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), browserPolicy()],
   preview: {
     // Railway's generated domains plus any custom domains listed in
     // PREVIEW_ALLOWED_HOSTS (comma-separated, e.g. ".example.com,app.example.com").
