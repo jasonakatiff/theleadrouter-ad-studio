@@ -23,11 +23,26 @@ from app.delivery.models import (
     ManagedAd,
     StagedInsight,
 )
+from app.delivery.mutations import (
+    find_replayed_mutation,
+    mutation_fingerprint,
+    normalize_meta_account_id,
+    parse_optional_minor_int,
+    record_mutation,
+    validate_budget_guardrails,
+    validate_numeric_id,
+    verify_meta_account_access,
+    verify_meta_object_account,
+)
 from app.delivery.provider import DeliveryProvider, ProviderError, matches_job
 from app.delivery.queue import enqueue, get_settings, persist_ad, utcnow, worker_session
 from app.delivery.schemas import (
+    AdoptManagedAdRequest,
     DeliveryConfig,
     LaunchRequest,
+    ManagedAdCreativeLinkRequest,
+    MetaBudgetMutationRequest,
+    MetaStatusMutationRequest,
     ReconcileRequest,
     ReportViewPayload,
     RetryRequest,
@@ -672,6 +687,8 @@ def restart_sync(
 )
 def report(
     days: int = Query(7, ge=1, le=90),
+    account_id: Optional[str] = Query(None, max_length=80),
+    fb_ad_id: Optional[str] = Query(None, max_length=80),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -693,6 +710,14 @@ def report(
     )
     if not user.has_role("admin"):
         statement = statement.where(ManagedAd.owner_id == user.id)
+    if account_id:
+        statement = statement.where(
+            ManagedAd.account_id == normalize_meta_account_id(account_id)
+        )
+    if fb_ad_id:
+        statement = statement.where(
+            ManagedAd.fb_ad_id == validate_numeric_id(fb_ad_id, "fb_ad_id")
+        )
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
     rows = db.execute(
         statement.order_by(AdInsight.report_date.desc(), ManagedAd.name, AdInsight.id)
@@ -859,3 +884,530 @@ def delete_report_view(
         problem(404, "NOT_FOUND", "Reporting view not found")
     _save_report_views(db, user.id, remaining)
     return {"id": view_id, "deleted": True}
+
+
+def _meta_provider(db: Session, user: User, account_id: str) -> DeliveryProvider:
+    try:
+        provider = DeliveryProvider.for_user(db, user.id)
+    except ProviderError as exc:
+        problem(502, "FACEBOOK_READ_FAILED", str(exc))
+    if hasattr(provider, "configure_budget"):
+        provider.configure_budget(engine, account_id, "interactive")
+    return provider
+
+
+def _mutate_meta_status(
+    db: Session,
+    user: User,
+    object_type: str,
+    raw_object_id: str,
+    data: MetaStatusMutationRequest,
+) -> dict:
+    object_id = validate_numeric_id(raw_object_id, f"fb_{object_type}_id")
+    account = normalize_meta_account_id(data.account_id)
+    fingerprint = mutation_fingerprint(
+        {
+            "platform": "meta",
+            "action": "status_update",
+            "object_type": object_type,
+            "object_id": object_id,
+            "account_id": account,
+            "status": data.status,
+        }
+    )
+    replayed = find_replayed_mutation(db, user.id, data.request_key, fingerprint)
+    if replayed is not None:
+        return replayed
+
+    provider = _meta_provider(db, user, account)
+    verify_meta_account_access(db, user, account, provider)
+
+    try:
+        remote = provider.get_meta_object(
+            object_id, "id,account_id,status,effective_status"
+        )
+    except ProviderError as exc:
+        problem(502, "FACEBOOK_READ_FAILED", str(exc))
+
+    verify_meta_object_account(remote, account)
+    previous_status = remote.get("effective_status") or remote.get("status")
+
+    try:
+        provider.update_meta_object(object_id, {"status": data.status})
+    except ProviderError as exc:
+        problem(502, "FACEBOOK_READ_FAILED", str(exc))
+
+    now_ts = utcnow()
+    if object_type == "ad":
+        managed = db.scalar(
+            select(ManagedAd).where(
+                ManagedAd.account_id == account,
+                ManagedAd.fb_ad_id == object_id,
+            )
+        )
+        if managed is not None:
+            managed.effective_status = data.status
+            managed.status_synced_at = now_ts
+
+    response_payload = {
+        "object_type": object_type,
+        "object_id": object_id,
+        "account_id": account,
+        "previous_status": previous_status,
+        "status": data.status,
+        "effective_status": data.status,
+        "request_key": data.request_key,
+        "replayed": False,
+        "updated_at": now_ts.isoformat().replace("+00:00", "Z"),
+    }
+    record_mutation(
+        db,
+        platform="meta",
+        owner_id=user.id,
+        actor_id=user.id,
+        account_id=account,
+        object_type=object_type,
+        object_id=object_id,
+        action="status_update",
+        request_key=data.request_key,
+        request_hash=fingerprint,
+        reason=data.reason,
+        previous_status=previous_status,
+        new_status=data.status,
+        response_payload=response_payload,
+    )
+    db.commit()
+    return response_payload
+
+
+def _mutate_meta_budget(
+    db: Session,
+    user: User,
+    object_type: str,
+    raw_object_id: str,
+    data: MetaBudgetMutationRequest,
+) -> dict:
+    object_id = validate_numeric_id(raw_object_id, f"fb_{object_type}_id")
+    account = normalize_meta_account_id(data.account_id)
+    fingerprint = mutation_fingerprint(
+        {
+            "platform": "meta",
+            "action": "budget_update",
+            "object_type": object_type,
+            "object_id": object_id,
+            "account_id": account,
+            "daily_budget_minor": data.daily_budget_minor,
+        }
+    )
+    replayed = find_replayed_mutation(db, user.id, data.request_key, fingerprint)
+    if replayed is not None:
+        return replayed
+
+    provider = _meta_provider(db, user, account)
+    verify_meta_account_access(db, user, account, provider)
+
+    try:
+        remote = provider.get_meta_object(object_id, "id,account_id,daily_budget")
+        account_meta = provider.account_budget_info(account)
+    except ProviderError as exc:
+        problem(502, "FACEBOOK_READ_FAILED", str(exc))
+
+    verify_meta_object_account(remote, account)
+    previous_budget = parse_optional_minor_int(remote.get("daily_budget"))
+    min_daily_budget = parse_optional_minor_int(
+        (account_meta or {}).get("min_daily_budget")
+    )
+
+    validate_budget_guardrails(
+        new_budget_minor=data.daily_budget_minor,
+        previous_budget_minor=previous_budget,
+        min_daily_budget_minor=min_daily_budget,
+        confirm_large_delta=data.confirm_large_delta,
+    )
+
+    try:
+        provider.update_meta_object(
+            object_id, {"daily_budget": str(data.daily_budget_minor)}
+        )
+    except ProviderError as exc:
+        problem(502, "FACEBOOK_READ_FAILED", str(exc))
+
+    now_ts = utcnow()
+    response_payload = {
+        "object_type": object_type,
+        "object_id": object_id,
+        "account_id": account,
+        "previous_budget_minor": previous_budget,
+        "daily_budget_minor": data.daily_budget_minor,
+        "min_daily_budget_minor": min_daily_budget,
+        "request_key": data.request_key,
+        "replayed": False,
+        "updated_at": now_ts.isoformat().replace("+00:00", "Z"),
+    }
+    record_mutation(
+        db,
+        platform="meta",
+        owner_id=user.id,
+        actor_id=user.id,
+        account_id=account,
+        object_type=object_type,
+        object_id=object_id,
+        action="budget_update",
+        request_key=data.request_key,
+        request_hash=fingerprint,
+        reason=data.reason,
+        previous_budget_minor=previous_budget,
+        new_budget_minor=data.daily_budget_minor,
+        response_payload=response_payload,
+    )
+    db.commit()
+    return response_payload
+
+
+@router.post(
+    "/meta/ads/{fb_ad_id}/status",
+    responses={
+        200: {"model": docs.DeliveryMetaStatusMutationResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+        **docs.PROVIDER_READ_ERROR,
+    },
+    description="Requires platform:write and campaigns:write. Idempotently pause or activate a Meta ad, updating ManagedAd.effective_status when tracked and recording an audit row.",
+)
+def mutate_meta_ad_status(
+    fb_ad_id: str,
+    data: MetaStatusMutationRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    return _mutate_meta_status(db, user, "ad", fb_ad_id, data)
+
+
+@router.post(
+    "/meta/adsets/{fb_adset_id}/status",
+    responses={
+        200: {"model": docs.DeliveryMetaStatusMutationResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+        **docs.PROVIDER_READ_ERROR,
+    },
+    description="Requires platform:write and campaigns:write. Idempotently pause or activate a Meta ad set and record an audit row.",
+)
+def mutate_meta_adset_status(
+    fb_adset_id: str,
+    data: MetaStatusMutationRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    return _mutate_meta_status(db, user, "adset", fb_adset_id, data)
+
+
+@router.post(
+    "/meta/campaigns/{fb_campaign_id}/status",
+    responses={
+        200: {"model": docs.DeliveryMetaStatusMutationResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+        **docs.PROVIDER_READ_ERROR,
+    },
+    description="Requires platform:write and campaigns:write. Idempotently pause or activate a Meta campaign and record an audit row.",
+)
+def mutate_meta_campaign_status(
+    fb_campaign_id: str,
+    data: MetaStatusMutationRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    return _mutate_meta_status(db, user, "campaign", fb_campaign_id, data)
+
+
+@router.patch(
+    "/meta/adsets/{fb_adset_id}/budget",
+    responses={
+        200: {"model": docs.DeliveryMetaBudgetMutationResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+        **docs.PROVIDER_READ_ERROR,
+    },
+    description="Requires platform:write and campaigns:write. Idempotently update a Meta ad set daily budget in integer minor units with minimum-budget and 50% delta guardrails.",
+)
+def mutate_meta_adset_budget(
+    fb_adset_id: str,
+    data: MetaBudgetMutationRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    return _mutate_meta_budget(db, user, "adset", fb_adset_id, data)
+
+
+@router.patch(
+    "/meta/campaigns/{fb_campaign_id}/budget",
+    responses={
+        200: {"model": docs.DeliveryMetaBudgetMutationResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+        **docs.PROVIDER_READ_ERROR,
+    },
+    description="Requires platform:write and campaigns:write. Idempotently update a Meta campaign daily budget in integer minor units with minimum-budget and 50% delta guardrails.",
+)
+def mutate_meta_campaign_budget(
+    fb_campaign_id: str,
+    data: MetaBudgetMutationRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    return _mutate_meta_budget(db, user, "campaign", fb_campaign_id, data)
+
+
+def _managed_ad_json(
+    ad: ManagedAd,
+    *,
+    adopted: Optional[bool] = None,
+    sync_coalesced: Optional[bool] = None,
+) -> dict:
+    payload = {
+        "id": ad.id,
+        "job_id": ad.job_id,
+        "source_kind": ad.source_kind,
+        "owner_id": ad.owner_id,
+        "account_id": ad.account_id,
+        "fb_ad_id": ad.fb_ad_id,
+        "fb_adset_id": ad.fb_adset_id,
+        "fb_creative_id": ad.fb_creative_id,
+        "name": ad.name,
+        "effective_status": ad.effective_status,
+        "status_synced_at": ad.status_synced_at,
+        "creative_asset_id": ad.creative_asset_id,
+        "creative_snapshot": ad.creative_snapshot,
+        "binding_revision": ad.binding_revision,
+        "linked_by_id": ad.linked_by_id,
+        "linked_at": ad.linked_at,
+        "created_at": ad.created_at,
+    }
+    if adopted is not None:
+        payload["adopted"] = adopted
+    if sync_coalesced is not None:
+        payload["sync_coalesced"] = sync_coalesced
+    return payload
+
+
+def _ensure_delivery_syncs(db: Session, owner_id: str, account_id: str) -> bool:
+    now_ts = utcnow()
+    for kind in ["status", "performance"]:
+        db.execute(
+            pg_insert(DeliverySync)
+            .values(
+                owner_id=owner_id,
+                account_id=account_id,
+                kind=kind,
+                next_run_at=now_ts,
+            )
+            .on_conflict_do_nothing(index_elements=["owner_id", "account_id", "kind"])
+        )
+    perf_sync = db.scalar(
+        select(DeliverySync).where(
+            DeliverySync.owner_id == owner_id,
+            DeliverySync.account_id == account_id,
+            DeliverySync.kind == "performance",
+        )
+    )
+    if perf_sync is None:
+        return False
+    if perf_sync.status in {"waiting", "deferred", "retry_wait", "running"} or (
+        perf_sync.status != "failed" and perf_sync.next_run_at <= now_ts
+    ):
+        return True
+    if perf_sync.status == "failed":
+        perf_sync.report_state = None
+        db.execute(delete(StagedInsight).where(StagedInsight.sync_id == perf_sync.id))
+    perf_sync.status = "idle"
+    perf_sync.failures = 0
+    perf_sync.error_message = None
+    perf_sync.run_started_at = None
+    perf_sync.next_run_at = now_ts
+    return False
+
+
+@router.post(
+    "/managed-ads/adopt",
+    responses={
+        200: {"model": docs.DeliveryManagedAdResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+        **docs.PROVIDER_READ_ERROR,
+    },
+    description="Requires platform:write and campaigns:write. Explicitly adopt an existing Meta ad into ManagedAd tracking (with optional analyzed creative asset) and schedule/coalesce performance sync.",
+)
+def adopt_managed_ad(
+    data: AdoptManagedAdRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    from app.analytics.models import AnalyticsAudit
+    from app.creatives.models import CreativeAsset
+    from app.creatives.service import event as creative_event, lock_asset, snapshot
+
+    account = normalize_meta_account_id(data.account_id)
+    provider = _meta_provider(db, user, account)
+    verify_meta_account_access(db, user, account, provider)
+
+    try:
+        remote = provider.ad_status(data.fb_ad_id)
+    except ProviderError as exc:
+        problem(502, "FACEBOOK_READ_FAILED", str(exc))
+
+    if str(remote.get("id") or "") != data.fb_ad_id:
+        problem(404, "NOT_FOUND", "Meta ad not found")
+    verify_meta_object_account(remote, account)
+
+    asset = None
+    frozen_snapshot = None
+    if data.creative_asset_id:
+        lock_asset(db, data.creative_asset_id)
+        asset = db.get(CreativeAsset, data.creative_asset_id)
+        if not asset or asset.archived_at or asset.analysis_status != "ready":
+            problem(
+                422,
+                "CREATIVE_NOT_READY",
+                "Select an analyzed, active library creative",
+            )
+        frozen_snapshot = snapshot(asset)
+
+    existing = db.scalar(
+        select(ManagedAd)
+        .where(ManagedAd.account_id == account, ManagedAd.fb_ad_id == data.fb_ad_id)
+        .with_for_update()
+    )
+    if existing is not None:
+        if not user.has_role("admin") and existing.owner_id != user.id:
+            problem(404, "NOT_FOUND", "Managed ad not found")
+        coalesced = _ensure_delivery_syncs(db, existing.owner_id or user.id, account)
+        db.commit()
+        return _managed_ad_json(existing, adopted=False, sync_coalesced=coalesced)
+
+    now_ts = utcnow()
+    managed = ManagedAd(
+        job_id=None,
+        source_kind="external_adopted",
+        owner_id=user.id,
+        account_id=account,
+        fb_ad_id=data.fb_ad_id,
+        fb_adset_id=str(remote.get("adset_id") or ""),
+        fb_creative_id=str((remote.get("creative") or {}).get("id") or ""),
+        name=str(remote.get("name") or f"Ad {data.fb_ad_id}")[:200],
+        effective_status=remote.get("effective_status"),
+        status_synced_at=now_ts,
+        creative_asset_id=asset.id if asset else None,
+        creative_snapshot=frozen_snapshot,
+        binding_revision=1 if asset else 0,
+        linked_by_id=user.id if asset else None,
+        linked_at=now_ts if asset else None,
+    )
+    db.add(managed)
+    db.flush()
+
+    coalesced = _ensure_delivery_syncs(db, user.id, account)
+    db.add(
+        AnalyticsAudit(
+            actor_id=user.id,
+            subject_id=managed.id,
+            action="meta_ad_adopted",
+            details={
+                "account_id": account,
+                "fb_ad_id": data.fb_ad_id,
+                "creative_asset_id": managed.creative_asset_id,
+                "binding_revision": managed.binding_revision,
+            },
+        )
+    )
+    if asset is not None:
+        creative_event(
+            db,
+            asset,
+            user.id,
+            "performance_linked",
+            {
+                "managed_ad_id": managed.id,
+                "account_id": account,
+                "fb_ad_id": data.fb_ad_id,
+                "binding_revision": managed.binding_revision,
+            },
+        )
+    db.commit()
+    return _managed_ad_json(managed, adopted=True, sync_coalesced=coalesced)
+
+
+@router.put(
+    "/managed-ads/{managed_ad_id}/creative",
+    responses={
+        200: {"model": docs.DeliveryManagedAdResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+    },
+    description="Requires platform:write and campaigns:write. Bind or update the creative asset snapshot on a managed Meta ad with optimistic locking on binding_revision.",
+)
+def link_managed_ad_creative(
+    managed_ad_id: str,
+    data: ManagedAdCreativeLinkRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("campaigns:write")),
+):
+    from app.analytics.models import AnalyticsAudit
+    from app.creatives.models import CreativeAsset
+    from app.creatives.service import event as creative_event, lock_asset, snapshot
+
+    managed = db.scalar(
+        select(ManagedAd).where(ManagedAd.id == managed_ad_id).with_for_update()
+    )
+    if managed is None or (not user.has_role("admin") and managed.owner_id != user.id):
+        problem(404, "NOT_FOUND", "Managed ad not found")
+    if managed.binding_revision != data.expected_revision:
+        problem(409, "REVISION_CONFLICT", "This link changed; reload before editing")
+
+    before = managed.creative_snapshot
+    old_asset_id = managed.creative_asset_id
+    asset = None
+    if data.creative_asset_id:
+        lock_asset(db, data.creative_asset_id)
+        asset = db.get(CreativeAsset, data.creative_asset_id)
+        if not asset or asset.archived_at or asset.analysis_status != "ready":
+            problem(
+                422,
+                "CREATIVE_NOT_READY",
+                "Select an analyzed, active library creative",
+            )
+
+    now_ts = utcnow()
+    managed.creative_asset_id = asset.id if asset else None
+    managed.creative_snapshot = snapshot(asset) if asset else None
+    managed.binding_revision += 1
+    managed.linked_by_id = user.id
+    managed.linked_at = now_ts
+
+    details = {
+        "before": before,
+        "after": managed.creative_snapshot,
+        "binding_revision": managed.binding_revision,
+        "platform": "meta",
+        "account_id": managed.account_id,
+        "fb_ad_id": managed.fb_ad_id,
+    }
+    db.add(
+        AnalyticsAudit(
+            actor_id=user.id,
+            subject_id=managed.id,
+            action="creative_linked",
+            details=details,
+        )
+    )
+    target = asset or (db.get(CreativeAsset, old_asset_id) if old_asset_id else None)
+    if target is not None:
+        creative_event(
+            db,
+            target,
+            user.id,
+            "performance_linked",
+            {"managed_ad_id": managed.id, **details},
+        )
+    db.commit()
+    return _managed_ad_json(managed)

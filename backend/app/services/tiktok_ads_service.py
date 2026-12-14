@@ -7,6 +7,8 @@ before persistence; this service only handles provider requests.
 """
 from app.telemetry.runtime import capture_exception
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+import json
 from typing import Optional
 from urllib.parse import urlencode
 
@@ -125,6 +127,23 @@ async def get_campaign_performance(access_token: str, advertiser_id: str, start_
     return data.get("list", [])
 
 
+async def _get(path: str, params: dict, access_token: Optional[str] = None) -> dict:
+    headers = {}
+    if access_token:
+        headers["Access-Token"] = access_token
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.get(_url(path), params=params, headers=headers)
+    try:
+        body = response.json()
+    except ValueError as exc:
+        capture_exception(exc, "tiktok_ads_service._get")
+        raise TikTokAdsApiError(f"TikTok Ads returned an invalid response (HTTP {response.status_code}).") from exc
+    if response.status_code >= 400 or body.get("code") not in (None, 0):
+        message = body.get("message") or body.get("msg") or f"HTTP {response.status_code}"
+        raise TikTokAdsApiError(f"TikTok Ads API request failed: {message}")
+    return body.get("data", body)
+
+
 async def create_campaign(access_token: str, advertiser_id: str, name: str, budget: float) -> dict:
     return await _post("campaign/create/", {
         "advertiser_id": advertiser_id,
@@ -133,4 +152,51 @@ async def create_campaign(access_token: str, advertiser_id: str, name: str, budg
         "budget_mode": "BUDGET_MODE_DAY",
         "budget": budget,
         "operation_status": "DISABLE",
+    }, access_token)
+
+
+async def get_campaign_info(access_token: str, advertiser_id: str, campaign_id: str) -> dict:
+    data = await _get("campaign/get/", {
+        "advertiser_id": advertiser_id,
+        "filtering": json.dumps({"campaign_ids": [str(campaign_id)]}),
+    }, access_token)
+    rows = data.get("list") or []
+    if not rows:
+        raise TikTokAdsApiError(f"TikTok campaign {campaign_id} was not found.")
+    row = rows[0]
+    raw_budget = row.get("budget")
+    budget_minor = None
+    if raw_budget is not None and raw_budget != "":
+        budget_minor = int((Decimal(str(raw_budget)) * Decimal("100")).quantize(Decimal("1")))
+    return {
+        "campaign_id": str(row.get("campaign_id") or campaign_id),
+        "operation_status": row.get("operation_status"),
+        "daily_budget_minor": budget_minor,
+    }
+
+
+async def update_campaign_status(
+    access_token: str,
+    advertiser_id: str,
+    campaign_id: str,
+    operation_status: str,
+) -> dict:
+    return await _post("campaign/status/update/", {
+        "advertiser_id": advertiser_id,
+        "campaign_ids": [str(campaign_id)],
+        "operation_status": operation_status,
+    }, access_token)
+
+
+async def update_campaign_budget(
+    access_token: str,
+    advertiser_id: str,
+    campaign_id: str,
+    daily_budget_minor: int,
+) -> dict:
+    major_amount = float((Decimal(int(daily_budget_minor)) / Decimal("100")).quantize(Decimal("0.01")))
+    return await _post("campaign/update/", {
+        "advertiser_id": advertiser_id,
+        "campaign_id": str(campaign_id),
+        "budget": major_amount,
     }, access_token)

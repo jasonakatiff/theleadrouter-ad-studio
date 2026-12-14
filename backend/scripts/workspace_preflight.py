@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-EXPECTED_REVISION = "meta_creative_metrics_20261206"
+EXPECTED_REVISION = "agent_automation_api_20261213"
 REQUIRED_TABLES = frozenset(
     {
         "users",

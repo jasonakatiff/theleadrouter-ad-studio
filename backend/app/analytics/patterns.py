@@ -47,12 +47,30 @@ def features(snapshot):
         if isinstance(images, list)
         else set()
     )
-    return frozenset(input_traits) | frozenset(
-        (str(k), str(v).strip().casefold())
-        for k, v in values.items()
-        if isinstance(v, (str, int))
-        and str(v).strip().casefold() not in {"", "unknown", "none", "null"}
-        and len(str(v)) <= 500
+    custom_tags = snapshot.get("custom_tags")
+    tag_traits = (
+        {
+            ("tag:" + str(k), str(v).strip().casefold())
+            for k, v in custom_tags.items()
+            if isinstance(k, str)
+            and k
+            and isinstance(v, str)
+            and v.strip().casefold() not in {"", "unknown", "none", "null"}
+            and len(v.strip()) <= 500
+        }
+        if isinstance(custom_tags, dict)
+        else set()
+    )
+    return (
+        frozenset(input_traits)
+        | frozenset(tag_traits)
+        | frozenset(
+            (str(k), str(v).strip().casefold())
+            for k, v in values.items()
+            if isinstance(v, (str, int))
+            and str(v).strip().casefold() not in {"", "unknown", "none", "null"}
+            and len(str(v)) <= 500
+        )
     )
 
 

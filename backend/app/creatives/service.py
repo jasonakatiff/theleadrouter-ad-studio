@@ -70,6 +70,7 @@ def snapshot(asset):
             "media_url": asset.media_url,
             "media_type": asset.media_type,
             "metadata": asset.metadata_values,
+            "custom_tags": asset.custom_tags or {},
             "metadata_revision": asset.metadata_revision,
             "generation_context": asset.generation_context,
             "analysis_model": asset.analysis_model,

@@ -209,3 +209,95 @@ class ReportViewPayload(BaseModel):
         if value != "name" and value not in REPORT_VIEW_COLUMNS:
             raise ValueError(f"Unsupported sort column: {value}")
         return value
+
+
+def _clean_nonempty(value: str, label: str) -> str:
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError(f"{label} is required")
+    return cleaned
+
+
+def _normalize_account_id(value: str) -> str:
+    cleaned = value.strip()
+    digits = cleaned[4:] if cleaned.startswith("act_") else cleaned
+    if not digits.isdigit() or len(digits) > 32:
+        raise ValueError("Invalid Meta account_id")
+    return f"act_{digits}"
+
+
+def _numeric_id(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned.isdigit() or len(cleaned) > 32:
+        raise ValueError("Expected numeric Meta ID")
+    return cleaned
+
+
+class MetaStatusMutationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=40)
+    status: Literal["ACTIVE", "PAUSED"]
+    request_key: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("account_id")
+    @classmethod
+    def valid_account(cls, value):
+        return _normalize_account_id(value)
+
+    @field_validator("request_key")
+    @classmethod
+    def valid_request_key(cls, value):
+        return _clean_nonempty(value, "request_key")
+
+    @field_validator("reason")
+    @classmethod
+    def valid_reason(cls, value):
+        return _clean_nonempty(value, "reason")
+
+
+class MetaBudgetMutationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=40)
+    daily_budget_minor: int = Field(gt=0)
+    request_key: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=1, max_length=500)
+    confirm_large_delta: bool = False
+
+    @field_validator("account_id")
+    @classmethod
+    def valid_account(cls, value):
+        return _normalize_account_id(value)
+
+    @field_validator("request_key")
+    @classmethod
+    def valid_request_key(cls, value):
+        return _clean_nonempty(value, "request_key")
+
+    @field_validator("reason")
+    @classmethod
+    def valid_reason(cls, value):
+        return _clean_nonempty(value, "reason")
+
+
+class AdoptManagedAdRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=40)
+    fb_ad_id: str = Field(min_length=1, max_length=32)
+    creative_asset_id: Optional[str] = Field(default=None, min_length=1, max_length=160)
+
+    @field_validator("account_id")
+    @classmethod
+    def valid_account(cls, value):
+        return _normalize_account_id(value)
+
+    @field_validator("fb_ad_id")
+    @classmethod
+    def valid_fb_ad_id(cls, value):
+        return _numeric_id(value)
+
+
+class ManagedAdCreativeLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    creative_asset_id: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    expected_revision: int = Field(ge=0)

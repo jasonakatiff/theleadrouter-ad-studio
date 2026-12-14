@@ -336,3 +336,48 @@ async def add_negative_keywords(refresh_token: str, customer_id: str, campaign_i
     if operations:
         criterion_service.mutate_campaign_criteria(customer_id=customer_id, operations=operations)
     return {"campaign_id": campaign_id, "negative_keywords_added": len(keywords)}
+
+
+async def get_campaign_budget(refresh_token: str, customer_id: str, campaign_id: str) -> dict:
+    """Fetch the campaign's budget resource name and current daily amount in micros."""
+    client = _build_client(refresh_token)
+    customer_id = normalize_login_customer_id(customer_id)
+    ga_service = client.get_service("GoogleAdsService")
+    safe_campaign_id = int(str(campaign_id).strip())
+    query = (
+        "SELECT campaign.id, campaign_budget.resource_name, campaign_budget.amount_micros "
+        f"FROM campaign WHERE campaign.id = {safe_campaign_id} LIMIT 1"
+    )
+    stream = ga_service.search_stream(customer_id=customer_id, query=query)
+    for batch in stream:
+        for row in batch.results:
+            return {
+                "campaign_id": str(row.campaign.id),
+                "budget_resource_name": row.campaign_budget.resource_name,
+                "daily_budget_micros": int(row.campaign_budget.amount_micros),
+            }
+    raise GoogleAdsConnectionError(f"Google Ads campaign {campaign_id} was not found.")
+
+
+async def update_campaign_budget(
+    refresh_token: str,
+    customer_id: str,
+    budget_resource_name: str,
+    daily_budget_micros: int,
+) -> dict:
+    """Update a Google Ads campaign budget in integer micros."""
+    from google.api_core import protobuf_helpers
+
+    client = _build_client(refresh_token)
+    customer_id = normalize_login_customer_id(customer_id)
+    budget_service = client.get_service("CampaignBudgetService")
+    operation = client.get_type("CampaignBudgetOperation")
+    budget = operation.update
+    budget.resource_name = budget_resource_name
+    budget.amount_micros = int(daily_budget_micros)
+    client.copy_from(operation.update_mask, protobuf_helpers.field_mask(None, budget._pb))
+    budget_service.mutate_campaign_budgets(customer_id=customer_id, operations=[operation])
+    return {
+        "budget_resource_name": budget_resource_name,
+        "daily_budget_micros": int(daily_budget_micros),
+    }

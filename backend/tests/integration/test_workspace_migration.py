@@ -162,7 +162,7 @@ def test_alembic_upgrades_old_schema_and_repeating_head_is_safe():
         with scoped.connect() as db:
             assert (
                 db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                == "meta_creative_metrics_20261206"
+                == "agent_automation_api_20261213"
             )
             assert (
                 db.execute(text("SELECT name FROM brands")).scalar_one()

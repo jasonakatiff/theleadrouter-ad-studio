@@ -258,6 +258,15 @@ class DeliveryProvider(FacebookService):
             },
         )
 
+    def get_meta_object(self, object_id, fields):
+        return self.read(str(object_id), {"fields": fields})
+
+    def update_meta_object(self, object_id, params):
+        return self.request("POST", str(object_id), params)
+
+    def account_budget_info(self, account_id):
+        return self.read(account_id, {"fields": "id,currency,min_daily_budget"})
+
     def ad_statuses(self, ad_ids):
         return self.read(
             "", {"ids": ",".join(ad_ids), "fields": "id,account_id,effective_status"}

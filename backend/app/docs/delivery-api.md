@@ -29,11 +29,18 @@ List responses are `{ "data": [...], "pagination": { "total": 1, "limit": 50, "o
 | `POST /notifications/{notification_id}/read` | Current recipient | No body → `{id,read_at}` |
 | `GET /syncs` | Owner or admin | Pagination → buyer/account import schedules |
 | `POST /syncs/{sync_id}/restart` | Admin | No body → `{id,status,coalesced}`; repeated/in-progress refreshes reuse existing work |
-| `GET /report` | Owner or admin | `days=7` (1–90), pagination (limit 1–500) → daily rows plus `dataset` |
+| `GET /report` | Owner or admin | `days=7` (1–90), optional `account_id`, `fb_ad_id`, pagination (limit 1–500) → daily rows plus `dataset` |
 | `GET /report-views` | Active user | Current user's saved reporting column views and `default_view_id` |
 | `POST /report-views` | Active user | Saved view payload → created saved reporting view |
 | `PUT /report-views/{view_id}` | Active user | Saved view payload → updated saved reporting view |
 | `DELETE /report-views/{view_id}` | Active user | No body → `{id,deleted}` |
+| `POST /meta/ads/{fb_ad_id}/status` | `campaigns:write` | `{account_id,status,request_key,reason}` → idempotent Meta ad ACTIVE/PAUSED update |
+| `POST /meta/adsets/{fb_adset_id}/status` | `campaigns:write` | `{account_id,status,request_key,reason}` → idempotent Meta ad set ACTIVE/PAUSED update |
+| `POST /meta/campaigns/{fb_campaign_id}/status` | `campaigns:write` | `{account_id,status,request_key,reason}` → idempotent Meta campaign ACTIVE/PAUSED update |
+| `PATCH /meta/adsets/{fb_adset_id}/budget` | `campaigns:write` | `{account_id,daily_budget_minor,request_key,reason,confirm_large_delta}` → guarded daily budget update |
+| `PATCH /meta/campaigns/{fb_campaign_id}/budget` | `campaigns:write` | `{account_id,daily_budget_minor,request_key,reason,confirm_large_delta}` → guarded daily budget update |
+| `POST /managed-ads/adopt` | `campaigns:write` | `{account_id,fb_ad_id,creative_asset_id?}` → adopt existing Meta ad and schedule/coalesce sync |
+| `PUT /managed-ads/{managed_ad_id}/creative` | `campaigns:write` | `{creative_asset_id,expected_revision}` → bind or update frozen creative snapshot with optimistic locking |
 
 All success responses are HTTP 200 except launch submission (202). Request schemas reject extra fields except the legacy final-ad body described below.
 
@@ -179,7 +186,11 @@ Admin restart returns `coalesced=true` with the current status when work is acti
 
 Rows are sorted by date descending, name and snapshot ID. Read the selected `days` inclusive of each account's current local date. Increasing `days` to 90 only reads retained records; it does not backfill missing history. Normal imports replace `lookback_days` (default 2); first/correction runs replace `reconcile_days` (default 35), with `reconcile_interval_hours=24` by default. Both windows accept up to 90 days. A report row ID can change when its window is replaced; use account/Meta ad ID/date/dataset for client deduplication, not the snapshot UUID alone. Replays never increment prior totals, and failed partial pagination preserves the previous window. Async reports run at ad-account level within the buyer’s credential scope; only managed-ad rows are staged and promoted. A complete report replaces its window atomically. Status imports commit successful batches independently, so use each ad’s status freshness separately from complete-run success.
 
-Only queued/reconciled managed ads are imported; pre-queue ads are not adopted automatically. Keep currencies separate and do not sum overlapping conversion action types. LeadRouter lifetime metrics are a separate dataset. An empty list is not proof of zero lifetime activity: check managed-ad coverage, import status and freshness.
+Only queued, reconciled, or explicitly adopted (`POST /managed-ads/adopt`) managed ads are imported; pre-queue ads are not adopted automatically during background syncs. Keep currencies separate and do not sum overlapping conversion action types. LeadRouter lifetime metrics are a separate dataset. An empty list is not proof of zero lifetime activity: check managed-ad coverage, import status and freshness.
+
+## Agent status, budget, and adoption controls
+
+All Meta status (`ACTIVE`/`PAUSED`) and daily budget (integer minor units) mutations enforce per-user `(owner_id, request_key)` idempotency with SHA-256 payload hashing (identical replay returns `replayed: true` with zero provider calls; conflicting payloads return `409 SUBMISSION_CONFLICT`), account ownership checks (`404 NOT_FOUND`), and audit logging. Budget mutations reject amounts below the account's `min_daily_budget` with `422 BUDGET_BELOW_MINIMUM` and reject changes greater than 50% with `422 BUDGET_DELTA_EXCEEDS_GUARDRAIL` unless `confirm_large_delta=true`. Parity endpoints with the same error envelope, idempotency, audit logging, and 50% budget guardrail are also available at `PATCH /api/v1/google-ads/campaigns/{campaign_id}/budget` (integer `daily_budget_micros`) and `POST /api/v1/tiktok-ads/campaigns/{campaign_id}/pause`, `POST /api/v1/tiktok-ads/campaigns/{campaign_id}/enable`, and `PATCH /api/v1/tiktok-ads/campaigns/{campaign_id}/budget` (integer `daily_budget_minor`).
 
 ## Shared Meta request admission
 
@@ -200,8 +211,8 @@ Delivery routes use `{ "error": { "code": "NOT_RETRYABLE", "message": "This fail
 | 409 | `SUBMISSION_CONFLICT` | Same key with different payload, or buyer pending quota reached |
 | 409 | `NOT_CANCELLABLE`, `NOT_RETRYABLE`, `NOT_RECONCILABLE` | Refresh job and follow its current state |
 | 409 | `WORKER_BUSY` | Retry the admin operation after the active worker operation finishes |
-| 409 | `IDENTITY_MISMATCH` | Select only a verified matching Meta ad |
-| 422 | `VALIDATION_ERROR`, `ADSET_REQUIRED`, `CREATIVE_REQUIRED`, `CREATIVE_NOT_READY`, `CREATIVE_MISMATCH` | Correct fields or save the referenced resource |
+| 409 | `IDENTITY_MISMATCH`, `REVISION_CONFLICT` | Select only a verified matching Meta ad, or reload before updating creative link |
+| 422 | `VALIDATION_ERROR`, `ADSET_REQUIRED`, `CREATIVE_REQUIRED`, `CREATIVE_NOT_READY`, `CREATIVE_MISMATCH`, `BUDGET_BELOW_MINIMUM`, `BUDGET_DELTA_EXCEEDS_GUARDRAIL` | Correct fields, save the referenced resource, or pass `confirm_large_delta=true` for intentional >50% budget changes |
 | 429 | `REQUEST_BUDGET_BUSY` | Honor the `Retry-After` seconds header; capacity is unavailable |
 | 502 | `FACEBOOK_READ_FAILED` | Restore provider access/availability before repeating the read/verification |
 
