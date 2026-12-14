@@ -9,8 +9,8 @@ from unittest.mock import Mock
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from jose import jwt
-from jose.exceptions import JWKError
+import jwt
+from jwt.exceptions import InvalidKeyError
 
 from app.api.v1 import campaign_settings
 
@@ -31,7 +31,7 @@ def test_jwt_rejects_openssh_ecdsa_public_key_as_hmac_secret():
     ).rstrip(b"=")
     forged = (signing_input + b"." + signature).decode()
 
-    with pytest.raises(JWKError, match="asymmetric key"):
+    with pytest.raises(InvalidKeyError, match="asymmetric key"):
         jwt.decode(forged, public_key, algorithms=["HS256"])
 
 
