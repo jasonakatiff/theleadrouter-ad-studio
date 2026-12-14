@@ -527,7 +527,9 @@ def test_pg_concurrent_replay_per_object_budget_lock_and_isolated_refresh(
             )
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            r1, r2 = pool.submit(_same_key).result(), pool.submit(_same_key).result()
+            f1 = pool.submit(_same_key)
+            f2 = pool.submit(_same_key)
+            r1, r2 = f1.result(), f2.result()
 
         assert r1.status_code == 200 and r2.status_code == 200
         assert sorted([r1.json()["replayed"], r2.json()["replayed"]]) == [False, True]
