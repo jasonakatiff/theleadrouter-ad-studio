@@ -15,11 +15,23 @@ from app.delivery.budget import RequestBudget, create_api, request_cost
 
 class ProviderError(Exception):
     def __init__(
-        self, message="Facebook request failed", retryable=False, retry_after=0
+        self,
+        message="Facebook request failed",
+        retryable=False,
+        retry_after=0,
+        *,
+        permanent=False,
+        uncertain=False,
+        error_code=None,
+        http_status=None,
     ):
         super().__init__(message)
         self.retryable = retryable
         self.retry_after = retry_after
+        self.permanent = permanent
+        self.uncertain = uncertain
+        self.error_code = error_code
+        self.http_status = http_status
 
 
 def decimal_value(value, scale=6):
@@ -189,15 +201,25 @@ class DeliveryProvider(FacebookService):
                 else send()
             )
         except (requests.Timeout, requests.ConnectionError):
-            raise ProviderError("Facebook connection failed", retryable=True) from None
+            raise ProviderError(
+                "Facebook connection failed",
+                retryable=True,
+                uncertain=(method != "GET"),
+            ) from None
         if 300 <= response.status_code < 400:
-            raise ProviderError("Facebook returned an unexpected redirect")
+            raise ProviderError(
+                "Facebook returned an unexpected redirect",
+                uncertain=(method != "GET"),
+                http_status=response.status_code,
+            )
         try:
             data = response.json()
         except ValueError:
             raise ProviderError(
                 "Facebook returned an invalid response",
                 retryable=response.status_code >= 500,
+                uncertain=(method != "GET"),
+                http_status=response.status_code,
             ) from None
         if not response.ok or "error" in data:
             error = data.get("error", {})
@@ -226,6 +248,10 @@ class DeliveryProvider(FacebookService):
                 ),
                 retryable,
                 retry_after,
+                permanent=permanent,
+                uncertain=(method != "GET" and (response.status_code >= 500 or not permanent)),
+                error_code=code,
+                http_status=response.status_code,
             )
         return data
 
@@ -254,12 +280,16 @@ class DeliveryProvider(FacebookService):
         return self.read(
             ad_id,
             {
-                "fields": "id,name,account_id,adset_id,campaign_id,effective_status,creative{id,name}"
+                "fields": "id,name,account_id,adset_id,campaign_id,effective_status,creative{id,name}",
+                "metadata": "1",
             },
         )
 
-    def get_meta_object(self, object_id, fields):
-        return self.read(str(object_id), {"fields": fields})
+    def get_meta_object(self, object_id, fields, *, include_metadata=True):
+        params = {"fields": fields}
+        if include_metadata:
+            params["metadata"] = "1"
+        return self.read(str(object_id), params)
 
     def update_meta_object(self, object_id, params):
         return self.request("POST", str(object_id), params)

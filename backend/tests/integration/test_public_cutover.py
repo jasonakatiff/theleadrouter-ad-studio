@@ -65,13 +65,49 @@ def test_released_schema_upgrade_preserves_existing_records(baseline, revision):
         if baseline == "installer":
             assert connection.execute(text("SELECT encrypted_key FROM provider_connections WHERE provider='fal'")).scalar_one() == "test-provider-ciphertext"
             assert connection.execute(text("SELECT count(*) FROM creative_assets WHERE generated_ad_id='test-ad'")).scalar_one() == 1
-    # Verify latest migration round-trips cleanly (upgrade -> downgrade -1 -> upgrade)
+    # Seed a pre-existing queue-launched ManagedAd and verify row-level preservation across downgrade/upgrade
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO delivery_jobs (id,request_key,request_hash,owner_id,account_id,name,kind,payload,status,stage) "
+                "VALUES ('test-job-rt','rt-key','rt-hash','test-owner','act_111','RT Job','launch','{}','succeeded','complete')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO managed_ads (id,job_id,owner_id,account_id,fb_ad_id,fb_adset_id,fb_creative_id,name) "
+                "VALUES ('test-mad-rt','test-job-rt','test-owner','act_111','777001','777002','777003','Preserved Ad')"
+            )
+        )
+    # Verify latest migration round-trips cleanly (upgrade -> downgrade -1 -> upgrade) with zero data loss on existing rows
     with engine.begin() as connection:
         config = Config(str(backend / "alembic.ini"))
         config.set_main_option("script_location", str(backend / "alembic"))
         config.attributes["connection"] = connection
         command.downgrade(config, "-1")
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "meta_creative_metrics_20261206"
+        assert connection.execute(text("SELECT job_id, fb_ad_id, name FROM managed_ads WHERE id='test-mad-rt'")).one() == ("test-job-rt", "777001", "Preserved Ad")
         command.upgrade(config, "head")
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "agent_automation_api_20261213"
+        assert connection.execute(text("SELECT job_id, source_kind, fb_ad_id, name FROM managed_ads WHERE id='test-mad-rt'")).one() == ("test-job-rt", "delivery_queue", "777001", "Preserved Ad")
+        if baseline == "installer":
+            assert connection.execute(text("SELECT count(*) FROM creative_assets WHERE generated_ad_id='test-ad'")).scalar_one() == 1
+
+    # Verify downgrade refuses safely with explicit diagnostic when an external_adopted row (job_id IS NULL) exists
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO managed_ads (id,job_id,source_kind,owner_id,account_id,fb_ad_id,fb_adset_id,fb_creative_id,name) "
+                "VALUES ('test-mad-adopted',NULL,'external_adopted','test-owner','act_111','777999','777002','777003','Adopted Ad')"
+            )
+        )
+    with pytest.raises(RuntimeError, match="externally adopted"):
+        with engine.begin() as connection:
+            config = Config(str(backend / "alembic.ini"))
+            config.set_main_option("script_location", str(backend / "alembic"))
+            config.attributes["connection"] = connection
+            command.downgrade(config, "-1")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "agent_automation_api_20261213"
+        assert connection.execute(text("SELECT fb_ad_id FROM managed_ads WHERE id='test-mad-adopted'")).scalar_one() == "777999"
     engine.dispose()

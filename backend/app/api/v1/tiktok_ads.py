@@ -1,10 +1,10 @@
 """TikTok Marketing API OAuth, reporting, and guarded campaign creation."""
 from app.telemetry.runtime import capture_exception
-from datetime import date, timedelta
-from typing import Optional
+from datetime import date, datetime, timedelta
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -25,11 +25,19 @@ from app.services.tiktok_ads_service import (
     update_campaign_budget as update_tiktok_campaign_budget,
     update_campaign_status as update_tiktok_campaign_status,
 )
+from app.delivery import docs as delivery_docs
 from app.delivery.api import DeliveryRoute, problem as delivery_problem
 from app.delivery.mutations import (
-    find_replayed_mutation,
+    MAX_PG_BIGINT,
+    abort_mutation_intent,
+    begin_mutation_intent,
+    commit_confirmed_mutation,
+    confirm_mutation_intent,
+    find_replayed_mutation_async,
+    lock_mutation_object_async,
+    mark_mutation_uncertain,
     mutation_fingerprint,
-    record_mutation,
+    parse_strict_minor_int,
     validate_budget_guardrails,
     validate_numeric_id,
 )
@@ -265,10 +273,10 @@ class TikTokCampaignStatusRequest(BaseModel):
 class TikTokCampaignBudgetRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     advertiser_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
-    daily_budget_minor: int = Field(gt=0)
+    daily_budget_minor: StrictInt = Field(gt=0, le=MAX_PG_BIGINT)
     request_key: str = Field(min_length=1, max_length=160)
     reason: str = Field(min_length=1, max_length=500)
-    confirm_large_delta: bool = False
+    confirm_large_delta: StrictBool = False
 
     @field_validator("request_key", "reason")
     @classmethod
@@ -279,14 +287,57 @@ class TikTokCampaignBudgetRequest(BaseModel):
         return cleaned
 
 
+class TikTokCampaignStatusResponse(BaseModel):
+    object_type: Literal["campaign"]
+    object_id: str
+    advertiser_id: str
+    previous_status: Optional[str]
+    status: Literal["ACTIVE", "PAUSED"]
+    operation_status: Literal["ENABLE", "DISABLE"]
+    request_key: str
+    replayed: bool
+    updated_at: datetime
+
+
+class TikTokCampaignBudgetResponse(BaseModel):
+    object_type: Literal["campaign"]
+    object_id: str
+    advertiser_id: str
+    previous_budget_minor: int
+    daily_budget_minor: int
+    request_key: str
+    replayed: bool
+    updated_at: datetime
+
+
+TIKTOK_PARITY_ERROR_RESPONSES = {
+    401: delivery_docs.ERROR_RESPONSES[401],
+    403: delivery_docs.ERROR_RESPONSES[403],
+    404: delivery_docs.NOT_FOUND[404],
+    409: delivery_docs.CONFLICT[409],
+    422: delivery_docs.ERROR_RESPONSES[422],
+    502: {
+        "model": delivery_docs.DeliveryError,
+        "description": "TIKTOK_READ_FAILED / TIKTOK_WRITE_FAILED / TIKTOK_WRITE_UNKNOWN.",
+    },
+    503: {
+        "model": delivery_docs.DeliveryError,
+        "description": "PROVIDER_NOT_CONFIGURED: TikTok Ads credentials are not configured on this server.",
+    },
+}
+
+
 def _resolve_tiktok_connection(
     db: Session, user_id: str, advertiser_id: Optional[str]
 ) -> TikTokAdsConnection:
-    q = db.query(TikTokAdsConnection).filter(TikTokAdsConnection.user_id == user_id)
+    q = db.query(TikTokAdsConnection).filter(
+        TikTokAdsConnection.user_id == user_id,
+        TikTokAdsConnection.is_active.is_(True),
+    )
     if advertiser_id:
         conn = q.filter(TikTokAdsConnection.advertiser_id == advertiser_id.strip()).first()
     else:
-        conn = q.filter(TikTokAdsConnection.is_active.is_(True)).first()
+        conn = q.first()
     if not conn:
         delivery_problem(404, "NOT_FOUND", "TikTok Ads advertiser account not found")
     return conn
@@ -312,25 +363,69 @@ async def _mutate_tiktok_status(
             "object_id": safe_campaign_id,
             "account_id": connection.advertiser_id,
             "status": target_status,
+            "reason": body.reason,
         }
     )
-    replayed = find_replayed_mutation(db, current_user.id, body.request_key, fingerprint)
+    replayed = await find_replayed_mutation_async(
+        db, current_user.id, body.request_key, fingerprint
+    )
     if replayed is not None:
         return replayed
     if not settings.tiktok_ads_enabled:
-        delivery_problem(503, "PROVIDER_NOT_CONFIGURED", "TikTok Ads is not configured on this server")
+        delivery_problem(
+            503,
+            "PROVIDER_NOT_CONFIGURED",
+            "TikTok Ads is not configured on this server",
+        )
 
     try:
-        token = await get_valid_access_token(db, connection)
-        current = await get_campaign_info(token, connection.advertiser_id, safe_campaign_id)
+        token = await get_valid_access_token(db, connection, isolate_commit=True)
+        current = await get_campaign_info(
+            token, connection.advertiser_id, safe_campaign_id
+        )
         previous_status = current.get("operation_status")
-        await update_tiktok_campaign_status(token, connection.advertiser_id, safe_campaign_id, target_status)
     except TikTokAdsNotConfigured as exc:
         capture_exception(exc, "tiktok_ads.mutate_status")
         delivery_problem(503, "PROVIDER_NOT_CONFIGURED", str(exc))
     except TikTokAdsApiError as exc:
         capture_exception(exc, "tiktok_ads.mutate_status")
-        delivery_problem(404 if "not found" in str(exc).lower() else 502, "TIKTOK_REQUEST_FAILED", str(exc))
+        delivery_problem(
+            404 if "not found" in str(exc).lower() else 502,
+            "TIKTOK_READ_FAILED",
+            str(exc),
+        )
+
+    intent = begin_mutation_intent(
+        db,
+        platform="tiktok",
+        owner_id=current_user.id,
+        actor_id=current_user.id,
+        account_id=connection.advertiser_id,
+        object_type="campaign",
+        object_id=safe_campaign_id,
+        action="status_update",
+        request_key=body.request_key,
+        request_hash=fingerprint,
+        reason=body.reason,
+        previous_status=previous_status,
+        new_status=target_status,
+    )
+
+    try:
+        await update_tiktok_campaign_status(
+            token, connection.advertiser_id, safe_campaign_id, target_status
+        )
+    except TikTokAdsNotConfigured as exc:
+        abort_mutation_intent(db, intent)
+        capture_exception(exc, "tiktok_ads.mutate_status")
+        delivery_problem(503, "PROVIDER_NOT_CONFIGURED", str(exc))
+    except TikTokAdsApiError as exc:
+        capture_exception(exc, "tiktok_ads.mutate_status")
+        if getattr(exc, "uncertain", False):
+            mark_mutation_uncertain(db, intent)
+            delivery_problem(502, "TIKTOK_WRITE_UNKNOWN", str(exc))
+        abort_mutation_intent(db, intent)
+        delivery_problem(502, "TIKTOK_WRITE_FAILED", str(exc))
 
     now_ts = utcnow()
     normalized_status = "PAUSED" if target_status == "DISABLE" else "ACTIVE"
@@ -345,27 +440,29 @@ async def _mutate_tiktok_status(
         "replayed": False,
         "updated_at": now_ts.isoformat().replace("+00:00", "Z"),
     }
-    record_mutation(
+    confirm_mutation_intent(
         db,
-        platform="tiktok",
-        owner_id=current_user.id,
-        actor_id=current_user.id,
-        account_id=connection.advertiser_id,
-        object_type="campaign",
-        object_id=safe_campaign_id,
-        action="status_update",
-        request_key=body.request_key,
-        request_hash=fingerprint,
-        reason=body.reason,
-        previous_status=previous_status,
-        new_status=target_status,
+        intent,
         response_payload=response_payload,
+        new_status=target_status,
     )
-    db.commit()
-    return response_payload
+    replayed_on_commit = commit_confirmed_mutation(
+        db,
+        intent,
+        write_unknown_code="TIKTOK_WRITE_UNKNOWN",
+        owner_id=current_user.id,
+        request_key=body.request_key,
+        fingerprint=fingerprint,
+    )
+    return replayed_on_commit if replayed_on_commit is not None else response_payload
 
 
-@agent_router.post("/campaigns/{campaign_id}/pause")
+@agent_router.post(
+    "/campaigns/{campaign_id}/pause",
+    response_model=TikTokCampaignStatusResponse,
+    responses=TIKTOK_PARITY_ERROR_RESPONSES,
+    description="Requires platform:write and campaigns:write. Idempotently pause (DISABLE) a TikTok Ads campaign and record a durable mutation audit row.",
+)
 async def pause_campaign(
     campaign_id: str,
     body: TikTokCampaignStatusRequest,
@@ -375,7 +472,12 @@ async def pause_campaign(
     return await _mutate_tiktok_status(campaign_id, "DISABLE", body, db, current_user)
 
 
-@agent_router.post("/campaigns/{campaign_id}/enable")
+@agent_router.post(
+    "/campaigns/{campaign_id}/enable",
+    response_model=TikTokCampaignStatusResponse,
+    responses=TIKTOK_PARITY_ERROR_RESPONSES,
+    description="Requires platform:write and campaigns:write. Idempotently enable (ENABLE) a TikTok Ads campaign and record a durable mutation audit row.",
+)
 async def enable_campaign(
     campaign_id: str,
     body: TikTokCampaignStatusRequest,
@@ -385,7 +487,15 @@ async def enable_campaign(
     return await _mutate_tiktok_status(campaign_id, "ENABLE", body, db, current_user)
 
 
-@agent_router.patch("/campaigns/{campaign_id}/budget")
+@agent_router.patch(
+    "/campaigns/{campaign_id}/budget",
+    response_model=TikTokCampaignBudgetResponse,
+    responses=TIKTOK_PARITY_ERROR_RESPONSES,
+    description=(
+        "Requires platform:write and campaigns:write. Idempotently update a TikTok Ads daily campaign budget "
+        "in integer minor units with a 50% delta guardrail. Rejects non-daily budget modes."
+    ),
+)
 async def update_campaign_budget(
     campaign_id: str,
     body: TikTokCampaignBudgetRequest,
@@ -402,25 +512,61 @@ async def update_campaign_budget(
             "object_id": safe_campaign_id,
             "account_id": connection.advertiser_id,
             "daily_budget_minor": body.daily_budget_minor,
+            "reason": body.reason,
+            "confirm_large_delta": body.confirm_large_delta,
         }
     )
-    replayed = find_replayed_mutation(db, current_user.id, body.request_key, fingerprint)
+    replayed = await find_replayed_mutation_async(
+        db, current_user.id, body.request_key, fingerprint
+    )
     if replayed is not None:
         return replayed
     if not settings.tiktok_ads_enabled:
-        delivery_problem(503, "PROVIDER_NOT_CONFIGURED", "TikTok Ads is not configured on this server")
+        delivery_problem(
+            503,
+            "PROVIDER_NOT_CONFIGURED",
+            "TikTok Ads is not configured on this server",
+        )
+
+    await lock_mutation_object_async(
+        db, "tiktok", connection.advertiser_id, "campaign", safe_campaign_id
+    )
 
     try:
-        token = await get_valid_access_token(db, connection)
-        current = await get_campaign_info(token, connection.advertiser_id, safe_campaign_id)
+        token = await get_valid_access_token(db, connection, isolate_commit=True)
+        current = await get_campaign_info(
+            token, connection.advertiser_id, safe_campaign_id
+        )
     except TikTokAdsNotConfigured as exc:
         capture_exception(exc, "tiktok_ads.update_campaign_budget")
         delivery_problem(503, "PROVIDER_NOT_CONFIGURED", str(exc))
     except TikTokAdsApiError as exc:
         capture_exception(exc, "tiktok_ads.update_campaign_budget")
-        delivery_problem(404 if "not found" in str(exc).lower() else 502, "TIKTOK_READ_FAILED", str(exc))
+        delivery_problem(
+            404 if "not found" in str(exc).lower() else 502,
+            "TIKTOK_READ_FAILED",
+            str(exc),
+        )
 
-    previous_budget_minor = current.get("daily_budget_minor")
+    budget_mode = str(current.get("budget_mode") or "").strip().upper()
+    if budget_mode != "BUDGET_MODE_DAY":
+        delivery_problem(
+            422,
+            "BUDGET_MODE_UNSUPPORTED",
+            f"TikTok campaign budget_mode '{budget_mode or 'UNKNOWN'}' is not supported; only BUDGET_MODE_DAY campaigns may be updated",
+        )
+    previous_budget_minor = parse_strict_minor_int(
+        current.get("daily_budget_minor"),
+        label="daily_budget_minor",
+        required=True,
+        error_code="TIKTOK_READ_FAILED",
+    )
+    if previous_budget_minor == 0:
+        delivery_problem(
+            422,
+            "BUDGET_MODE_UNSUPPORTED",
+            "TikTok campaign does not have a positive daily budget amount",
+        )
     validate_budget_guardrails(
         new_budget_minor=body.daily_budget_minor,
         previous_budget_minor=previous_budget_minor,
@@ -428,29 +574,7 @@ async def update_campaign_budget(
         confirm_large_delta=body.confirm_large_delta,
     )
 
-    try:
-        await update_tiktok_campaign_budget(
-            token, connection.advertiser_id, safe_campaign_id, body.daily_budget_minor
-        )
-    except TikTokAdsNotConfigured as exc:
-        capture_exception(exc, "tiktok_ads.update_campaign_budget")
-        delivery_problem(503, "PROVIDER_NOT_CONFIGURED", str(exc))
-    except TikTokAdsApiError as exc:
-        capture_exception(exc, "tiktok_ads.update_campaign_budget")
-        delivery_problem(502, "TIKTOK_WRITE_FAILED", str(exc))
-
-    now_ts = utcnow()
-    response_payload = {
-        "object_type": "campaign",
-        "object_id": safe_campaign_id,
-        "advertiser_id": connection.advertiser_id,
-        "previous_budget_minor": previous_budget_minor,
-        "daily_budget_minor": body.daily_budget_minor,
-        "request_key": body.request_key,
-        "replayed": False,
-        "updated_at": now_ts.isoformat().replace("+00:00", "Z"),
-    }
-    record_mutation(
+    intent = begin_mutation_intent(
         db,
         platform="tiktok",
         owner_id=current_user.id,
@@ -464,10 +588,63 @@ async def update_campaign_budget(
         reason=body.reason,
         previous_budget_minor=previous_budget_minor,
         new_budget_minor=body.daily_budget_minor,
-        response_payload=response_payload,
     )
-    db.commit()
-    return response_payload
+
+    minor_exponent = int(current.get("minor_exponent", 2))
+    try:
+        if minor_exponent == 2:
+            await update_tiktok_campaign_budget(
+                token,
+                connection.advertiser_id,
+                safe_campaign_id,
+                body.daily_budget_minor,
+            )
+        else:
+            await update_tiktok_campaign_budget(
+                token,
+                connection.advertiser_id,
+                safe_campaign_id,
+                body.daily_budget_minor,
+                minor_exponent=minor_exponent,
+            )
+    except TikTokAdsNotConfigured as exc:
+        abort_mutation_intent(db, intent)
+        capture_exception(exc, "tiktok_ads.update_campaign_budget")
+        delivery_problem(503, "PROVIDER_NOT_CONFIGURED", str(exc))
+    except TikTokAdsApiError as exc:
+        capture_exception(exc, "tiktok_ads.update_campaign_budget")
+        if getattr(exc, "uncertain", False):
+            mark_mutation_uncertain(db, intent)
+            delivery_problem(502, "TIKTOK_WRITE_UNKNOWN", str(exc))
+        abort_mutation_intent(db, intent)
+        delivery_problem(502, "TIKTOK_WRITE_FAILED", str(exc))
+
+    now_ts = utcnow()
+    response_payload = {
+        "object_type": "campaign",
+        "object_id": safe_campaign_id,
+        "advertiser_id": connection.advertiser_id,
+        "previous_budget_minor": previous_budget_minor,
+        "daily_budget_minor": body.daily_budget_minor,
+        "request_key": body.request_key,
+        "replayed": False,
+        "updated_at": now_ts.isoformat().replace("+00:00", "Z"),
+    }
+    confirm_mutation_intent(
+        db,
+        intent,
+        response_payload=response_payload,
+        new_budget_minor=body.daily_budget_minor,
+    )
+    replayed_on_commit = commit_confirmed_mutation(
+        db,
+        intent,
+        write_unknown_code="TIKTOK_WRITE_UNKNOWN",
+        owner_id=current_user.id,
+        request_key=body.request_key,
+        fingerprint=fingerprint,
+    )
+    return replayed_on_commit if replayed_on_commit is not None else response_payload
 
 
 router.include_router(agent_router)

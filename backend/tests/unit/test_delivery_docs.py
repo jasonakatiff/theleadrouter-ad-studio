@@ -42,6 +42,22 @@ def test_delivery_operations_have_typed_success_and_error_responses():
         "/LegacyDeliveryConflict"
     )
 
+    parity_ops = [
+        ("/api/v1/google-ads/campaigns/{campaign_id}/budget", "patch"),
+        ("/api/v1/tiktok-ads/campaigns/{campaign_id}/pause", "post"),
+        ("/api/v1/tiktok-ads/campaigns/{campaign_id}/enable", "post"),
+        ("/api/v1/tiktok-ads/campaigns/{campaign_id}/budget", "patch"),
+    ]
+    for path, method in parity_ops:
+        op = schema["paths"][path][method]
+        assert op["description"]
+        responses = op["responses"]
+        assert responses["200"]["content"]["application/json"]["schema"]["$ref"]
+        for status in ["401", "403", "404", "409", "422", "502", "503"]:
+            assert responses[status]["content"]["application/json"]["schema"] == {
+                "$ref": "#/components/schemas/DeliveryError"
+            }
+
 
 def test_documented_job_matches_the_runtime_serializer_and_schema():
     guide = (DOCS / "delivery-api.md").read_text()

@@ -252,6 +252,12 @@ class DeliveryMutation(Base):
     object_type = Column(String(24), nullable=False)
     object_id = Column(String(80), nullable=False)
     action = Column(String(32), nullable=False)
+    status = Column(
+        String(24),
+        nullable=False,
+        default="confirmed",
+        server_default="confirmed",
+    )
     request_key = Column(String(160), nullable=False)
     request_hash = Column(String(64), nullable=False)
     previous_status = Column(String(80))
@@ -279,6 +285,10 @@ class DeliveryMutation(Base):
             "action IN ('status_update','budget_update')",
             name="ck_delivery_mutation_action",
         ),
+        CheckConstraint(
+            "status IN ('pending','confirmed','uncertain')",
+            name="ck_delivery_mutation_status",
+        ),
         Index(
             "ix_delivery_mutations_account_object",
             "platform",
@@ -305,6 +315,8 @@ class DeliverySync(Base):
     run_started_at = Column(DateTime(timezone=True))
     last_success_at = Column(DateTime(timezone=True))
     last_reconciled_at = Column(DateTime(timezone=True))
+    backfill_since = Column(Date)
+    backfill_requested_at = Column(DateTime(timezone=True))
     error_message = Column(Text)
     report_state = Column(JSON)
     __table_args__ = (

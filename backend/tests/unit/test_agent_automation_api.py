@@ -66,12 +66,21 @@ class FakeDB:
     def flush(self):
         pass
 
+    def rollback(self):
+        pass
+
+    def expunge(self, obj):
+        if isinstance(obj, DeliveryMutation) and obj in self.mutations:
+            self.mutations.remove(obj)
+
     def commit(self):
         self.committed += 1
 
     def get(self, model, identity, **kwargs):
         if model is CreativeAsset:
             return self.assets.get(identity)
+        if model is DeliveryMutation:
+            return next((m for m in self.mutations if m.id == identity), None)
         return None
 
     def execute(self, stmt, params=None):
@@ -214,12 +223,22 @@ def test_meta_status_mutation_idempotency_conflict_and_managed_ad_update(monkeyp
 
     provider = Mock()
     provider.ad_account_id = "act_1984304298817094"
-    provider.get_meta_object.return_value = {
-        "id": "1234567890",
-        "account_id": "1984304298817094",
-        "status": "ACTIVE",
-        "effective_status": "ACTIVE",
-    }
+    provider.get_meta_object.side_effect = [
+        {
+            "id": "1234567890",
+            "account_id": "1984304298817094",
+            "status": "ACTIVE",
+            "effective_status": "ACTIVE",
+            "adset_id": "999",
+            "creative": {"id": "888"},
+            "metadata": {"type": "ad"},
+        },
+        {
+            "id": "1234567890",
+            "status": "PAUSED",
+            "effective_status": "PAUSED",
+        },
+    ]
     provider.update_meta_object.return_value = {"success": True}
     monkeypatch.setattr(delivery_api.DeliveryProvider, "for_user", classmethod(lambda cls, d, u: provider))
 
@@ -249,13 +268,20 @@ def test_meta_status_mutation_idempotency_conflict_and_managed_ad_update(monkeyp
     assert r2.json()["replayed"] is True
     assert provider.update_meta_object.call_count == 1
 
-    # Same request_key with changed payload -> 409 SUBMISSION_CONFLICT
+    # Same request_key with changed payload (status OR reason) -> 409 SUBMISSION_CONFLICT
     conflict = client.post(
         "/api/v1/delivery/meta/ads/1234567890/status",
         json={**payload, "status": "ACTIVE"},
     )
     assert conflict.status_code == 409
     assert conflict.json()["error"]["code"] == "SUBMISSION_CONFLICT"
+
+    conflict_reason = client.post(
+        "/api/v1/delivery/meta/ads/1234567890/status",
+        json={**payload, "reason": "Different audit reason"},
+    )
+    assert conflict_reason.status_code == 409
+    assert conflict_reason.json()["error"]["code"] == "SUBMISSION_CONFLICT"
 
     # Unauthorized account_id -> 404 NOT_FOUND
     unauth = client.post(
@@ -276,6 +302,8 @@ def test_meta_budget_guardrails_minimum_and_large_delta(monkeypatch):
         "id": "555555",
         "account_id": "1984304298817094",
         "daily_budget": "5000",
+        "optimization_goal": "OFFSITE_CONVERSIONS",
+        "metadata": {"type": "adset"},
     }
     provider.account_budget_info.return_value = {
         "id": "act_1984304298817094",
@@ -631,7 +659,16 @@ def test_google_and_tiktok_parity_budget_and_status_guardrails(monkeypatch):
     monkeypatch.setattr(
         google_ads_api,
         "get_google_campaign_budget",
-        AsyncMock(return_value={"campaign_id": "42", "budget_resource_name": "customers/1234567890/campaignBudgets/9", "daily_budget_micros": 50_000_000}),
+        AsyncMock(
+            return_value={
+                "campaign_id": "42",
+                "budget_resource_name": "customers/1234567890/campaignBudgets/9",
+                "daily_budget_micros": 50_000_000,
+                "explicitly_shared": False,
+                "period": "DAILY",
+                "total_amount_micros": 0,
+            }
+        ),
     )
     g_update = AsyncMock(return_value={"daily_budget_micros": 60_000_000})
     monkeypatch.setattr(google_ads_api, "update_google_campaign_budget", g_update)
@@ -641,7 +678,16 @@ def test_google_and_tiktok_parity_budget_and_status_guardrails(monkeypatch):
     monkeypatch.setattr(
         tiktok_ads_api,
         "get_campaign_info",
-        AsyncMock(return_value={"campaign_id": "99", "operation_status": "ENABLE", "daily_budget_minor": 5000}),
+        AsyncMock(
+            return_value={
+                "campaign_id": "99",
+                "operation_status": "ENABLE",
+                "budget_mode": "BUDGET_MODE_DAY",
+                "currency": "USD",
+                "minor_exponent": 2,
+                "daily_budget_minor": 5000,
+            }
+        ),
     )
     tt_status = AsyncMock(return_value={"campaign_ids": ["99"]})
     tt_budget = AsyncMock(return_value={"campaign_id": "99"})
@@ -721,3 +767,415 @@ def test_google_and_tiktok_parity_budget_and_status_guardrails(monkeypatch):
     assert rt_ok.status_code == 200
     assert rt_ok.json()["daily_budget_minor"] == 6000
     assert tt_budget.call_count == 1
+
+    # TikTok enable endpoint parity
+    rt_enable = client.post(
+        "/api/v1/tiktok-ads/campaigns/99/enable",
+        json={"request_key": "tt-enable-1", "reason": "Resume winner"},
+    )
+    assert rt_enable.status_code == 200
+    assert rt_enable.json()["status"] == "ACTIVE"
+    assert rt_enable.json()["operation_status"] == "ENABLE"
+
+
+def test_meta_object_type_verification_blocks_wrong_type_ids_on_all_five_routes(monkeypatch):
+    from app.delivery.provider import ProviderError
+
+    db = FakeDB()
+    user = _make_user()
+    provider = Mock()
+    provider.ad_account_id = "act_1984304298817094"
+    provider.account_budget_info.return_value = {"id": "act_1984304298817094", "min_daily_budget": 1000}
+    provider.update_meta_object.return_value = {"success": True}
+    monkeypatch.setattr(delivery_api.DeliveryProvider, "for_user", classmethod(lambda cls, d, u: provider))
+    client = _delivery_client(db, user)
+
+    # 1. Campaign ID sent to /meta/ads/{id}/status -> 404 NOT_FOUND, 0 writes
+    provider.get_meta_object.return_value = {
+        "id": "9001",
+        "account_id": "1984304298817094",
+        "status": "ACTIVE",
+        "effective_status": "ACTIVE",
+        "objective": "OUTCOME_LEADS",
+        "metadata": {"type": "campaign"},
+    }
+    r1 = client.post(
+        "/api/v1/delivery/meta/ads/9001/status",
+        json={"account_id": "act_1984304298817094", "status": "PAUSED", "request_key": "t1", "reason": "kill ad"},
+    )
+    assert r1.status_code == 404
+    assert r1.json()["error"]["code"] == "NOT_FOUND"
+
+    # 2. Campaign ID sent to /meta/adsets/{id}/status -> 404
+    r2 = client.post(
+        "/api/v1/delivery/meta/adsets/9001/status",
+        json={"account_id": "act_1984304298817094", "status": "PAUSED", "request_key": "t2", "reason": "kill adset"},
+    )
+    assert r2.status_code == 404
+
+    # 3. Ad ID sent to /meta/campaigns/{id}/status -> 404
+    provider.get_meta_object.return_value = {
+        "id": "9002",
+        "account_id": "1984304298817094",
+        "status": "ACTIVE",
+        "effective_status": "ACTIVE",
+        "adset_id": "111",
+        "metadata": {"type": "ad"},
+    }
+    r3 = client.post(
+        "/api/v1/delivery/meta/campaigns/9002/status",
+        json={"account_id": "act_1984304298817094", "status": "PAUSED", "request_key": "t3", "reason": "kill camp"},
+    )
+    assert r3.status_code == 404
+
+    # 4. Campaign ID sent to /meta/adsets/{id}/budget -> 404
+    provider.get_meta_object.return_value = {
+        "id": "9001",
+        "account_id": "1984304298817094",
+        "daily_budget": "5000",
+        "objective": "OUTCOME_LEADS",
+        "metadata": {"type": "campaign"},
+    }
+    r4 = client.patch(
+        "/api/v1/delivery/meta/adsets/9001/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": 6000, "request_key": "t4", "reason": "scale"},
+    )
+    assert r4.status_code == 404
+
+    # 5. Graph error code 100 (nonexisting field on wrong node type) on /meta/campaigns/{id}/budget -> 404
+    provider.get_meta_object.side_effect = ProviderError("Facebook denied the request", permanent=True, error_code=100)
+    r5 = client.patch(
+        "/api/v1/delivery/meta/campaigns/9003/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": 6000, "request_key": "t5", "reason": "scale"},
+    )
+    assert r5.status_code == 404
+    assert provider.update_meta_object.call_count == 0
+
+
+def test_meta_post_write_effective_status_and_uncertain_write_protection(monkeypatch):
+    from app.delivery.provider import ProviderError
+
+    db = FakeDB()
+    user = _make_user()
+    managed = ManagedAd(
+        id="mad-parent-paused",
+        job_id="job-pp",
+        source_kind="delivery_queue",
+        owner_id=user.id,
+        account_id="act_1984304298817094",
+        fb_ad_id="1234567890",
+        fb_adset_id="999",
+        fb_creative_id="888",
+        name="Parent Paused Ad",
+        effective_status="CAMPAIGN_PAUSED",
+        binding_revision=0,
+    )
+    db.managed_ads.append(managed)
+
+    provider = Mock()
+    provider.ad_account_id = "act_1984304298817094"
+    # Activating ad whose parent campaign is paused observes CAMPAIGN_PAUSED
+    provider.get_meta_object.side_effect = [
+        {
+            "id": "1234567890",
+            "account_id": "1984304298817094",
+            "status": "PAUSED",
+            "effective_status": "CAMPAIGN_PAUSED",
+            "adset_id": "999",
+            "creative": {"id": "888"},
+            "metadata": {"type": "ad"},
+        },
+        {
+            "id": "1234567890",
+            "status": "ACTIVE",
+            "effective_status": "CAMPAIGN_PAUSED",
+        },
+    ]
+    provider.update_meta_object.return_value = {"success": True}
+    monkeypatch.setattr(delivery_api.DeliveryProvider, "for_user", classmethod(lambda cls, d, u: provider))
+    client = _delivery_client(db, user)
+
+    r_act = client.post(
+        "/api/v1/delivery/meta/ads/1234567890/status",
+        json={"account_id": "act_1984304298817094", "status": "ACTIVE", "request_key": "act-parent-paused", "reason": "resume"},
+    )
+    assert r_act.status_code == 200
+    assert r_act.json()["previous_status"] == "PAUSED"
+    assert r_act.json()["status"] == "ACTIVE"
+    assert r_act.json()["effective_status"] == "CAMPAIGN_PAUSED"
+    assert managed.effective_status == "CAMPAIGN_PAUSED"
+
+    # If post-write read fails, return effective_status=None and clear status_synced_at
+    provider.get_meta_object.side_effect = [
+        {
+            "id": "1234567890",
+            "account_id": "1984304298817094",
+            "status": "ACTIVE",
+            "effective_status": "CAMPAIGN_PAUSED",
+            "adset_id": "999",
+            "creative": {"id": "888"},
+            "metadata": {"type": "ad"},
+        },
+        ProviderError("transient read error", retryable=True),
+    ]
+    r_unknown_eff = client.post(
+        "/api/v1/delivery/meta/ads/1234567890/status",
+        json={"account_id": "act_1984304298817094", "status": "PAUSED", "request_key": "pause-read-fail", "reason": "pause"},
+    )
+    assert r_unknown_eff.status_code == 200
+    assert r_unknown_eff.json()["effective_status"] is None
+    assert managed.effective_status is None
+    assert managed.status_synced_at is None
+
+    # Uncertain write timeout leaves durable uncertain row; retry returns 409 MUTATION_OUTCOME_UNKNOWN with 0 extra writes
+    provider.get_meta_object.side_effect = None
+    provider.get_meta_object.return_value = {
+        "id": "1234567890",
+        "account_id": "1984304298817094",
+        "status": "PAUSED",
+        "effective_status": "PAUSED",
+        "adset_id": "999",
+        "creative": {"id": "888"},
+        "metadata": {"type": "ad"},
+    }
+    provider.update_meta_object.side_effect = ProviderError("Facebook connection failed", retryable=True, uncertain=True)
+    calls_before = provider.update_meta_object.call_count
+    r_timeout = client.post(
+        "/api/v1/delivery/meta/ads/1234567890/status",
+        json={"account_id": "act_1984304298817094", "status": "ACTIVE", "request_key": "ambig-key", "reason": "timeout test"},
+    )
+    assert r_timeout.status_code == 502
+    assert r_timeout.json()["error"]["code"] == "FACEBOOK_WRITE_UNKNOWN"
+    assert provider.update_meta_object.call_count == calls_before + 1
+
+    r_retry = client.post(
+        "/api/v1/delivery/meta/ads/1234567890/status",
+        json={"account_id": "act_1984304298817094", "status": "ACTIVE", "request_key": "ambig-key", "reason": "timeout test"},
+    )
+    assert r_retry.status_code == 409
+    assert r_retry.json()["error"]["code"] == "MUTATION_OUTCOME_UNKNOWN"
+    assert provider.update_meta_object.call_count == calls_before + 1
+
+
+def test_budget_comparability_strict_types_and_tiktok_decimal_precision(monkeypatch):
+    from decimal import Decimal
+    from app.services.tiktok_ads_service import minor_exponent_for_currency, serialize_tiktok_json
+
+    db = FakeDB()
+    user = _make_user()
+    provider = Mock()
+    provider.ad_account_id = "act_1984304298817094"
+    provider.account_budget_info.return_value = {"id": "act_1984304298817094", "min_daily_budget": 1000}
+    provider.update_meta_object.return_value = {"success": True}
+    monkeypatch.setattr(delivery_api.DeliveryProvider, "for_user", classmethod(lambda cls, d, u: provider))
+    client = _delivery_client(db, user)
+
+    # Strict int/bool validation rejects coerced strings and booleans
+    r_str = client.patch(
+        "/api/v1/delivery/meta/adsets/555555/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": "5000", "request_key": "s1", "reason": "str"},
+    )
+    assert r_str.status_code == 422
+    r_bool = client.patch(
+        "/api/v1/delivery/meta/adsets/555555/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": True, "request_key": "s2", "reason": "bool"},
+    )
+    assert r_bool.status_code == 422
+
+    # Lifetime-only Meta adset -> 422 BUDGET_MODE_UNSUPPORTED
+    provider.get_meta_object.return_value = {
+        "id": "555555",
+        "account_id": "1984304298817094",
+        "lifetime_budget": "50000",
+        "optimization_goal": "OFFSITE_CONVERSIONS",
+        "metadata": {"type": "adset"},
+    }
+    r_life = client.patch(
+        "/api/v1/delivery/meta/adsets/555555/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": 6000, "request_key": "l1", "reason": "life"},
+    )
+    assert r_life.status_code == 422
+    assert r_life.json()["error"]["code"] == "BUDGET_MODE_UNSUPPORTED"
+
+    # Malformed min_daily_budget -> 502 FACEBOOK_READ_FAILED (fail closed)
+    provider.get_meta_object.return_value = {
+        "id": "555555",
+        "account_id": "1984304298817094",
+        "daily_budget": "10000",
+        "optimization_goal": "OFFSITE_CONVERSIONS",
+        "metadata": {"type": "adset"},
+    }
+    provider.account_budget_info.return_value = {"id": "act_1984304298817094", "min_daily_budget": "not-a-number"}
+    r_mal = client.patch(
+        "/api/v1/delivery/meta/adsets/555555/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": 12000, "request_key": "m1", "reason": "mal"},
+    )
+    assert r_mal.status_code == 502
+    assert r_mal.json()["error"]["code"] == "FACEBOOK_READ_FAILED"
+
+    # Exact 50% boundary allowed (10000 -> 15000), 50%+1 rejected (10000 -> 15001)
+    provider.account_budget_info.return_value = {"id": "act_1984304298817094", "min_daily_budget": 1000}
+    r_over = client.patch(
+        "/api/v1/delivery/meta/adsets/555555/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": 15001, "request_key": "b-over", "reason": "over"},
+    )
+    assert r_over.status_code == 422
+    assert r_over.json()["error"]["code"] == "BUDGET_DELTA_EXCEEDS_GUARDRAIL"
+    r_exact = client.patch(
+        "/api/v1/delivery/meta/adsets/555555/budget",
+        json={"account_id": "act_1984304298817094", "daily_budget_minor": 15000, "request_key": "b-exact", "reason": "exact"},
+    )
+    assert r_exact.status_code == 200
+    assert provider.update_meta_object.call_count == 1
+
+    # Exact Decimal serialization for TikTok avoids IEEE-754 float precision loss
+    encoded = serialize_tiktok_json({"budget": Decimal("90071992547409.93")})
+    assert encoded == '{"budget":90071992547409.93}'
+    assert minor_exponent_for_currency("JPY") == 0
+    assert minor_exponent_for_currency("KWD") == 3
+    assert minor_exponent_for_currency("USD") == 2
+
+
+def test_google_shared_non_daily_and_tiktok_non_daily_budget_rejections(monkeypatch):
+    db = FakeDB()
+    user = _make_user()
+    db.google_connections.append(
+        SimpleNamespace(user_id=user.id, customer_id="1234567890", encrypted_refresh_token="enc", is_active=True)
+    )
+    db.google_connections.append(
+        SimpleNamespace(user_id=user.id, customer_id="9999999999", encrypted_refresh_token="enc", is_active=False)
+    )
+    db.tiktok_connections.append(
+        SimpleNamespace(user_id=user.id, advertiser_id="777888999", encrypted_refresh_token="enc", encrypted_access_token="enc", is_active=True)
+    )
+    monkeypatch.setattr(google_ads_api, "decrypt_token", lambda x: "plain-refresh")
+    monkeypatch.setattr(google_ads_api, "get_valid_access_token", AsyncMock(return_value="tok"))
+    g_update = AsyncMock()
+    monkeypatch.setattr(google_ads_api, "update_google_campaign_budget", g_update)
+    monkeypatch.setattr(type(google_ads_api.settings), "google_ads_enabled", property(lambda self: True))
+    monkeypatch.setattr(tiktok_ads_api, "get_valid_access_token", AsyncMock(return_value="tt-tok"))
+    tt_update = AsyncMock()
+    monkeypatch.setattr(tiktok_ads_api, "update_tiktok_campaign_budget", tt_update)
+    monkeypatch.setattr(type(tiktok_ads_api.settings), "tiktok_ads_enabled", property(lambda self: True))
+
+    app = FastAPI()
+    app.include_router(google_ads_api.router, prefix="/api/v1/google-ads")
+    app.include_router(tiktok_ads_api.router, prefix="/api/v1/tiktok-ads")
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_active_user] = lambda: user
+    for route in app.routes:
+        dependant = getattr(route, "dependant", None)
+        if dependant:
+            for dep in dependant.dependencies:
+                if dep.call.__name__ == "permission_checker":
+                    app.dependency_overrides[dep.call] = lambda: user
+    client = TestClient(app)
+
+    # Inactive Google connection -> 404
+    r_inactive = client.patch(
+        "/api/v1/google-ads/campaigns/42/budget",
+        json={"customer_id": "9999999999", "daily_budget_micros": 50_000_000, "request_key": "g-inact", "reason": "test"},
+    )
+    assert r_inactive.status_code == 404
+
+    # Shared Google budget -> 422 BUDGET_SHARED_UNSUPPORTED
+    monkeypatch.setattr(
+        google_ads_api,
+        "get_google_campaign_budget",
+        AsyncMock(return_value={"campaign_id": "42", "budget_resource_name": "customers/1234567890/campaignBudgets/9", "daily_budget_micros": 50_000_000, "explicitly_shared": True, "period": "DAILY", "total_amount_micros": 0}),
+    )
+    r_shared = client.patch(
+        "/api/v1/google-ads/campaigns/42/budget",
+        json={"customer_id": "1234567890", "daily_budget_micros": 60_000_000, "request_key": "g-shared", "reason": "test"},
+    )
+    assert r_shared.status_code == 422
+    assert r_shared.json()["error"]["code"] == "BUDGET_SHARED_UNSUPPORTED"
+
+    # Non-DAILY Google budget -> 422 BUDGET_MODE_UNSUPPORTED
+    monkeypatch.setattr(
+        google_ads_api,
+        "get_google_campaign_budget",
+        AsyncMock(return_value={"campaign_id": "42", "budget_resource_name": "customers/1234567890/campaignBudgets/9", "daily_budget_micros": 0, "explicitly_shared": False, "period": "CUSTOM_PERIOD", "total_amount_micros": 500_000_000}),
+    )
+    r_period = client.patch(
+        "/api/v1/google-ads/campaigns/42/budget",
+        json={"customer_id": "1234567890", "daily_budget_micros": 60_000_000, "request_key": "g-period", "reason": "test"},
+    )
+    assert r_period.status_code == 422
+    assert r_period.json()["error"]["code"] == "BUDGET_MODE_UNSUPPORTED"
+
+    # Non-daily TikTok budget (BUDGET_MODE_TOTAL / BUDGET_MODE_INFINITE) -> 422 BUDGET_MODE_UNSUPPORTED
+    monkeypatch.setattr(
+        tiktok_ads_api,
+        "get_campaign_info",
+        AsyncMock(return_value={"campaign_id": "99", "operation_status": "ENABLE", "budget_mode": "BUDGET_MODE_TOTAL", "daily_budget_minor": 50000}),
+    )
+    r_tt_total = client.patch(
+        "/api/v1/tiktok-ads/campaigns/99/budget",
+        json={"daily_budget_minor": 60000, "request_key": "tt-total", "reason": "test"},
+    )
+    assert r_tt_total.status_code == 422
+    assert r_tt_total.json()["error"]["code"] == "BUDGET_MODE_UNSUPPORTED"
+    assert g_update.call_count == 0
+    assert tt_update.call_count == 0
+
+
+def test_put_creative_requires_explicit_nullable_field_and_preflight_checks_new_contract():
+    from scripts import workspace_preflight
+
+    db = FakeDB()
+    user = _make_user()
+    managed = ManagedAd(
+        id="mad-link-req",
+        job_id=None,
+        source_kind="external_adopted",
+        owner_id=user.id,
+        account_id="act_1984304298817094",
+        fb_ad_id="12345",
+        fb_adset_id="999",
+        fb_creative_id="888",
+        name="Adopted",
+        creative_asset_id="550e8400-e29b-41d4-a716-446655440000",
+        creative_snapshot={"asset_id": "550e8400-e29b-41d4-a716-446655440000"},
+        binding_revision=1,
+    )
+    db.managed_ads.append(managed)
+    client = _delivery_client(db, user)
+
+    # Omitting creative_asset_id must fail with 422 instead of silently unlinking
+    r_omit = client.put(
+        f"/api/v1/delivery/managed-ads/{managed.id}/creative",
+        json={"expected_revision": 1},
+    )
+    assert r_omit.status_code == 422
+    assert managed.creative_asset_id == "550e8400-e29b-41d4-a716-446655440000"
+
+    # Malformed non-UUID string fails with 422
+    r_bad_uuid = client.put(
+        f"/api/v1/delivery/managed-ads/{managed.id}/creative",
+        json={"creative_asset_id": "not-a-uuid", "expected_revision": 1},
+    )
+    assert r_bad_uuid.status_code == 422
+
+    # Explicit null unlinks cleanly
+    r_unlink = client.put(
+        f"/api/v1/delivery/managed-ads/{managed.id}/creative",
+        json={"creative_asset_id": None, "expected_revision": 1},
+    )
+    assert r_unlink.status_code == 200
+    assert r_unlink.json()["creative_asset_id"] is None
+    assert r_unlink.json()["binding_revision"] == 2
+
+    # Preflight requires delivery_mutations and all 11 new agent API operations
+    assert "delivery_mutations" in workspace_preflight.REQUIRED_TABLES
+    for path in (
+        "/api/v1/delivery/meta/ads/{fb_ad_id}/status",
+        "/api/v1/delivery/meta/adsets/{fb_adset_id}/budget",
+        "/api/v1/delivery/managed-ads/adopt",
+        "/api/v1/delivery/managed-ads/{managed_ad_id}/creative",
+        "/api/v1/google-ads/campaigns/{campaign_id}/budget",
+        "/api/v1/tiktok-ads/campaigns/{campaign_id}/pause",
+        "/api/v1/tiktok-ads/campaigns/{campaign_id}/enable",
+        "/api/v1/tiktok-ads/campaigns/{campaign_id}/budget",
+    ):
+        assert path in workspace_preflight.REQUIRED_API

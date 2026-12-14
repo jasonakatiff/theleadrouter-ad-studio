@@ -5,6 +5,8 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    StrictBool,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -233,6 +235,21 @@ def _numeric_id(value: str) -> str:
     return cleaned
 
 
+def _canonical_uuid(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("creative_asset_id cannot be blank; pass null to unlink")
+    try:
+        return str(UUID(cleaned))
+    except ValueError:
+        raise ValueError("creative_asset_id must be a valid UUID") from None
+
+
+MAX_BUDGET_MINOR = 9_223_372_036_854_775_807
+
+
 class MetaStatusMutationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     account_id: str = Field(min_length=1, max_length=40)
@@ -259,10 +276,10 @@ class MetaStatusMutationRequest(BaseModel):
 class MetaBudgetMutationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     account_id: str = Field(min_length=1, max_length=40)
-    daily_budget_minor: int = Field(gt=0)
+    daily_budget_minor: StrictInt = Field(gt=0, le=MAX_BUDGET_MINOR)
     request_key: str = Field(min_length=1, max_length=160)
     reason: str = Field(min_length=1, max_length=500)
-    confirm_large_delta: bool = False
+    confirm_large_delta: StrictBool = False
 
     @field_validator("account_id")
     @classmethod
@@ -296,8 +313,18 @@ class AdoptManagedAdRequest(BaseModel):
     def valid_fb_ad_id(cls, value):
         return _numeric_id(value)
 
+    @field_validator("creative_asset_id")
+    @classmethod
+    def valid_creative_asset_id(cls, value):
+        return _canonical_uuid(value)
+
 
 class ManagedAdCreativeLinkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    creative_asset_id: Optional[str] = Field(default=None, min_length=1, max_length=160)
-    expected_revision: int = Field(ge=0)
+    creative_asset_id: Optional[str] = Field(..., max_length=160)
+    expected_revision: StrictInt = Field(ge=0)
+
+    @field_validator("creative_asset_id")
+    @classmethod
+    def valid_creative_asset_id(cls, value):
+        return _canonical_uuid(value)

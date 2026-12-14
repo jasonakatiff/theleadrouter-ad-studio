@@ -34,6 +34,12 @@ def upgrade():
         sa.Column("object_type", sa.String(length=24), nullable=False),
         sa.Column("object_id", sa.String(length=80), nullable=False),
         sa.Column("action", sa.String(length=32), nullable=False),
+        sa.Column(
+            "status",
+            sa.String(length=24),
+            nullable=False,
+            server_default="confirmed",
+        ),
         sa.Column("request_key", sa.String(length=160), nullable=False),
         sa.Column("request_hash", sa.String(length=64), nullable=False),
         sa.Column("previous_status", sa.String(length=80), nullable=True),
@@ -62,6 +68,10 @@ def upgrade():
         sa.CheckConstraint(
             "action IN ('status_update','budget_update')",
             name="ck_delivery_mutation_action",
+        ),
+        sa.CheckConstraint(
+            "status IN ('pending','confirmed','uncertain')",
+            name="ck_delivery_mutation_status",
         ),
     )
     op.create_index(
@@ -114,6 +124,15 @@ def upgrade():
     )
 
     op.add_column(
+        "delivery_syncs",
+        sa.Column("backfill_since", sa.Date(), nullable=True),
+    )
+    op.add_column(
+        "delivery_syncs",
+        sa.Column("backfill_requested_at", sa.DateTime(timezone=True), nullable=True),
+    )
+
+    op.add_column(
         "creative_assets",
         sa.Column(
             "custom_tags",
@@ -125,7 +144,22 @@ def upgrade():
 
 
 def downgrade():
+    conn = op.get_bind()
+    adopted_count = conn.execute(
+        sa.text(
+            "SELECT COUNT(*) FROM managed_ads WHERE job_id IS NULL OR source_kind = 'external_adopted'"
+        )
+    ).scalar_one()
+    if adopted_count:
+        raise RuntimeError(
+            f"Cannot downgrade agent_automation_api_20261213 while {adopted_count} "
+            "externally adopted managed_ads row(s) exist (job_id IS NULL). "
+            "Remove or migrate adopted rows explicitly before downgrading."
+        )
+
     op.drop_column("creative_assets", "custom_tags")
+    op.drop_column("delivery_syncs", "backfill_requested_at")
+    op.drop_column("delivery_syncs", "backfill_since")
 
     op.drop_constraint("ck_managed_ad_source_kind", "managed_ads", type_="check")
     op.drop_column("managed_ads", "linked_at")
