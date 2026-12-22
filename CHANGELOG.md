@@ -1,5 +1,19 @@
 # Changelog
 
+## Knowledge Hub brings theLeadRouter playbooks into Ad Studio — unreleased
+
+Signed-in users get a Knowledge Hub page in the sidebar listing theLeadRouter Blog & Labs
+playbooks (media buying, creative tests, tracking), filterable by topic, each opening the
+full article in a new tab. The login screen shows the two newest playbooks.
+
+The backend reads the public feed at `https://theleadrouter.com/blog/feed.json` server-side,
+caches it for 15 minutes, serves the last good copy if the feed fails and hides the hub when
+no copy exists. Self-hosted installs can point `KNOWLEDGE_HUB_FEED_URL` at another feed or
+set it empty to turn the hub off.
+
+[Plan](.claude/plans/knowledge-hub.md). Tests: 11 backend + 6 frontend new; backend unit and
+security suites 372 passing; frontend 137 passing.
+
 ## Browser, API and build hardening — unreleased
 
 Ad Studio now tells browsers to load production scripts from the app itself and
