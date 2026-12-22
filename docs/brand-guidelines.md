@@ -2,6 +2,8 @@
 
 The public v2 product name is **theLeadRouter — Ad Studio**. It covers the ad workspace: research, creative generation, campaign launching, reporting, and management.
 
+**Positioning:** the open-source platform where your agents and humans launch and optimize ads together. Core message: never let agents touch your ads directly. Ad networks are starting to ban it, and an agent that ignores API limits can get your API access shut off. Lead with paced requests, scoped workspace keys, guardrails on live changes and a record of every change. Stages: Research, Create, Launch, Analyze.
+
 - Brand wordmark: `theLeadRouter`.
 - Product descriptor: `Ad Studio`.
 - Full title: `theLeadRouter — Ad Studio`.

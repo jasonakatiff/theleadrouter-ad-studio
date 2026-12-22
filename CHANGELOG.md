@@ -1,5 +1,15 @@
 # Changelog
 
+## Ad Studio positioned as where agents and humans launch and optimize ads together — unreleased
+
+The login screen, page description, README and brand guidelines now present Ad Studio as the
+open-source platform where agents and humans launch and optimize ads together, and warn
+against letting agents work in ad accounts directly: ad networks are starting to ban it, and
+agents that ignore API limits can get API access shut off. The login adds a fourth stage, Analyze, next to
+Research, Create and Launch. The README's new "Built for AI media teams" section lists only
+capabilities on main: shared request pacing, scoped expiring workspace keys, server-side encrypted connections, the
+durable posting queue, Meta change guardrails, change attribution and the OpenAPI docs pack.
+Wording only; no behaviour, routes or names change.
 ## Knowledge Hub brings theLeadRouter playbooks into Ad Studio — unreleased
 
 Signed-in users get a Knowledge Hub page in the sidebar listing theLeadRouter Blog & Labs

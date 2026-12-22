@@ -675,6 +675,7 @@
   }
   .login-steps {
     display: flex;
+    flex-wrap: wrap;
     gap: 24px;
     margin-top: 40px;
     font-size: 11px;
