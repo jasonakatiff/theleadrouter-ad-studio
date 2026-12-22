@@ -6,6 +6,7 @@ import { Eye, EyeOff, ArrowRight, Loader2 } from 'lucide-react';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { BrandMark } from '../components/BrandMark';
 import { PoweredBy } from '../components/PoweredBy';
+import { KnowledgeHubTeaser } from '../components/KnowledgeHubTeaser';
 
 export default function Login() {
     const [email, setEmail] = useState('');
@@ -58,6 +59,7 @@ export default function Login() {
                             <b className="workflow-index">03</b>Launch
                         </span>
                     </div>
+                    <KnowledgeHubTeaser />
                 </div>
                 <PoweredBy className="login-footer" />
             </aside>

@@ -9,12 +9,19 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
+from app.services.knowledge_hub import knowledge_hub
+
 router = APIRouter()
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 
 
 def available_docs():
     return {path.stem: path for path in sorted(DOCS.glob("*.md"))}
+
+
+@router.get("/knowledge-hub", summary="theLeadRouter Blog & Labs playbooks")
+def read_knowledge_hub():
+    return {"data": knowledge_hub().snapshot()}
 
 
 @router.get("/docs")
