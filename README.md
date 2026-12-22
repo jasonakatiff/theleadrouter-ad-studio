@@ -6,7 +6,8 @@
 
 <p align="center">
   <strong>Version 2 · Release candidate</strong><br>
-  Research, create, launch, and manage ad campaigns from one workspace
+  The open-source platform where your agents and humans<br>
+  launch and optimize ads together
 </p>
 
 <p align="center">
@@ -30,6 +31,34 @@
   <a href="https://theleadrouter.com">theLeadRouter.com</a> • <a href="https://iscale.com">iSCALE.com</a> • <a href="https://a4d.com">A4D.com</a><br>
   <a href="https://t.me/jasonakatiff">Telegram</a> • <a href="mailto:jason@jasonakatiff.com">jason@jasonakatiff.com</a>
 </p>
+
+## Never let your agents touch your ads directly
+
+Ad networks are starting to ban agents that work in ad accounts directly. And an agent that
+ignores API rate limits can get your whole API access shut off, for every person and tool
+that depends on it. Agents that call Meta, Google and TikTok directly also need your
+ad-account logins and can change live spend with nothing in between.
+
+Ad Studio is the layer in between. Your AI media buyers, creative agents and human team
+launch and optimize from one workspace:
+
+- **Scoped workspace keys.** Each agent gets its own read-only or read/write key that expires,
+  can be revoked, and can do only what the teammate who issued it can do. Keys can't sign in
+  or run ad-network logins; those happen in the browser.
+- **Ad-network connections stay on the server.** Connections are stored encrypted and agents
+  call Ad Studio, not Meta, Google or TikTok, so they never hold your ad-account logins.
+- **Paced requests.** Launches, live edits and reporting syncs share one request budget per
+  network, so no single agent can burn through your API limits. Work that would go over waits.
+- **A durable posting queue.** Launches are checkpointed step by step and retried only when a
+  retry is safe.
+- **Guardrails on live changes.** On Meta, pausing, resuming and budget changes are safe to
+  repeat, and budget moves above 50% need explicit confirmation.
+- **A record of every change.** Live changes are logged with who made them, and ads keep their
+  creator and launcher, so you can see what each agent and person did.
+- **Shared context.** Research, brand kits, the creative library and cross-network reporting
+  live in one place every agent reads from.
+- **Documented API.** Full OpenAPI docs plus a downloadable pack of guides, including a Claude
+  Code guide, under **Help & API Docs**.
 
 ## Install on Railway — preview
 
