@@ -582,8 +582,17 @@ export async function facebookRequest(path, options = {}) {
     }
     return response.status === 204 ? null : response.json();
 }
-export const getCustomAudiences = account => facebookRequest(`/custom-audiences?ad_account_id=${encodeURIComponent(account)}`);
-export const getInstagramAccounts = account => facebookRequest(`/instagram-accounts?ad_account_id=${encodeURIComponent(account)}`);
+export const getCustomAudiences = (account, { refresh = false } = {}) => {
+    const params = new URLSearchParams({ ad_account_id: account });
+    if (refresh) params.set('refresh', 'true');
+    return facebookRequest(`/custom-audiences?${params.toString()}`);
+};
+export const getInstagramAccounts = (account, { pageId = '', refresh = false } = {}) => {
+    const params = new URLSearchParams({ ad_account_id: account });
+    if (pageId) params.set('page_id', pageId);
+    if (refresh) params.set('refresh', 'true');
+    return facebookRequest(`/instagram-accounts?${params.toString()}`);
+};
 const stripDraftMedia = (media) => {
     const { file: _file, previewUrl: _preview, ...creative } = media;
     return creative;

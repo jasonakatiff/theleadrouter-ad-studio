@@ -53,8 +53,13 @@ def meta_transport(self, method, path, params=None, **kwargs):
                 {"id": "112", "name": "test-Alpha Page"},
             ]
         }
-    elif edge == "instagram_accounts":
+    elif edge in ("instagram_accounts", "connected_instagram_accounts"):
         result = {"data": [{"id": "222", "username": "test_brand"}]}
+    elif edge in ("111", "112"):
+        result = {
+            "id": edge,
+            "connected_instagram_account": {"id": "222", "username": "test_brand"},
+        }
     elif edge == "adspixels":
         result = {"data": [{"id": "333", "name": "test-Pixel"}]}
     elif edge == "customaudiences":

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CampaignProvider, useCampaign } from '../context/CampaignContext';
 import AdCreativeStep from './AdCreativeStep';
 
@@ -196,4 +196,59 @@ it('disables multi-group modes when Step 3 selected an existing Meta ad set', as
         expect(screen.getByRole('button', { name: /Smart AI Split/i })).toBeDisabled();
         expect(screen.getByRole('button', { name: /Manual Ad Groups/i })).toBeDisabled();
     });
+});
+
+it('loads the selected Facebook Page Instagram account and refreshes when Page changes', async () => {
+    mocks.getPages.mockResolvedValue([
+        { id: '111', name: 'Brand One' },
+        { id: '222', name: 'Brand Two' },
+    ]);
+    mocks.getInstagramAccounts.mockImplementation(async (_account, opts) => {
+        if (opts?.pageId === '111') {
+            return [
+                { id: 'ig_111', username: 'brand_one_ig', is_page_account: true },
+                { id: 'ig_shared', username: 'alpha_shared', is_page_account: false },
+            ];
+        }
+        if (opts?.pageId === '222') {
+            return [{ id: 'ig_222', username: 'brand_two_ig', is_page_account: true }];
+        }
+        return [];
+    });
+
+    renderStep({ creativeData: { pageId: '111', instagramId: 'ig_111' } });
+
+    await waitFor(() =>
+        expect(mocks.getInstagramAccounts).toHaveBeenCalledWith('act_123', {
+            pageId: '111',
+            refresh: false,
+        }),
+    );
+
+    const igInput = screen.getByLabelText('Instagram account');
+    await waitFor(() => expect(igInput).toHaveValue('@brand_one_ig (Page Instagram)'));
+
+    fireEvent.focus(igInput);
+    const igListbox = screen.getByRole('listbox', { name: 'Instagram account' });
+    const options = within(igListbox)
+        .getAllByRole('option')
+        .map((el) => el.textContent);
+    expect(options).toEqual([
+        'Use Facebook Page (default)',
+        '@brand_one_ig (Page Instagram)',
+        '@alpha_shared',
+    ]);
+    fireEvent.keyDown(igInput, { key: 'Escape' });
+
+    const pageInput = screen.getByLabelText('Facebook Page');
+    fireEvent.focus(pageInput);
+    fireEvent.click(screen.getByRole('option', { name: 'Brand Two' }));
+
+    await waitFor(() =>
+        expect(mocks.getInstagramAccounts).toHaveBeenCalledWith('act_123', {
+            pageId: '222',
+            refresh: false,
+        }),
+    );
+    await waitFor(() => expect(igInput).toHaveValue('Use Facebook Page (default)'));
 });

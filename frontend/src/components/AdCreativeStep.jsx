@@ -86,13 +86,16 @@ export default function AdCreativeStep({ onNext, onBack }) {
     const [pages, setPages] = useState([]);
     const [instagram, setInstagram] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [igLoading, setIgLoading] = useState(true);
     const [lookupErrors, setLookupErrors] = useState([]);
+    const [igError, setIgError] = useState('');
     const [errors, setErrors] = useState([]);
     const [creativeBusy, setCreativeBusy] = useState(false);
     const [smartSplitting, setSmartSplitting] = useState(false);
     const [smartSplitMode, setSmartSplitMode] = useState('count'); // 'count' | 'per_group' | 'auto'
     const [expandedGroupId, setExpandedGroupId] = useState(null);
     const [retry, setRetry] = useState(0);
+    const [igRetry, setIgRetry] = useState(0);
 
     const groupMode = adsetData.isExisting ? 'single' : creativeData.groupMode || 'single';
     const isABO = campaignData.budgetType === 'ABO';
@@ -179,41 +182,74 @@ export default function AdCreativeStep({ onNext, onBack }) {
         let active = true;
         Promise.allSettled([
             getPages(selectedAdAccount.id, { refresh: retry > 0 }),
-            getInstagramAccounts(selectedAdAccount.id),
             facebookRequest(
                 `/tracking-defaults?ad_account_id=${encodeURIComponent(selectedAdAccount.id)}`,
             ),
         ]).then((results) => {
             if (!active) return;
+            const nextErrors = [];
             results.forEach((result, index) => {
                 if (result.status === 'rejected') {
-                    setLookupErrors((previous) => [
-                        ...previous,
-                        `${['Facebook Pages', 'Instagram accounts', 'Tracking defaults'][index]}: ${result.reason.message}`,
-                    ]);
+                    nextErrors.push(
+                        `${['Facebook Pages', 'Tracking defaults'][index]}: ${result.reason.message}`,
+                    );
                     return;
                 }
                 if (index === 0) setPages(result.value);
-                if (index === 1)
-                    setInstagram(
-                        result.value.map((account) => ({
-                            id: account.id,
-                            name: account.username || account.name || account.id,
-                        })),
-                    );
-                if (index === 2 && result.value.urlParameters !== null)
+                if (index === 1 && result.value.urlParameters !== null)
                     setCreativeData((previous) =>
                         previous.urlParameters === defaultTrackingParameters
                             ? { ...previous, urlParameters: result.value.urlParameters }
                             : previous,
                     );
             });
+            setLookupErrors(nextErrors);
             setLoading(false);
         });
         return () => {
             active = false;
         };
     }, [selectedAdAccount.id, retry, setCreativeData]);
+
+    useEffect(() => {
+        if (loading) return;
+        let active = true;
+        getInstagramAccounts(selectedAdAccount.id, {
+            pageId: creativeData.pageId || '',
+            refresh: igRetry > 0,
+        })
+            .then((result) => {
+                if (!active) return;
+                const mapped = (Array.isArray(result) ? result : []).map((account) => {
+                    const handle = account.username
+                        ? account.username.startsWith('@')
+                            ? account.username
+                            : `@${account.username}`
+                        : account.name || account.id;
+                    return {
+                        id: account.id,
+                        name: account.is_page_account ? `${handle} (Page Instagram)` : handle,
+                    };
+                });
+                setInstagram(mapped);
+                setIgError('');
+                const validIds = new Set(mapped.map((item) => item.id));
+                setCreativeData((previous) =>
+                    previous.instagramId && !validIds.has(previous.instagramId)
+                        ? { ...previous, instagramId: null }
+                        : previous,
+                );
+                setIgLoading(false);
+            })
+            .catch((error) => {
+                if (!active) return;
+                setIgError(error.message || 'Failed to load Instagram accounts.');
+                setIgLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [selectedAdAccount.id, creativeData.pageId, loading, igRetry, setCreativeData]);
 
     useEffect(() => {
         if (adsetData.name)
@@ -509,17 +545,20 @@ export default function AdCreativeStep({ onNext, onBack }) {
                 groups one by one and clone copy across them.
             </p>
             <ValidationErrors errors={errors} />
-            {lookupErrors.length > 0 && (
+            {(lookupErrors.length > 0 || igError) && (
                 <div role="alert" className="text-danger text-sm mb-4">
                     {lookupErrors.map((error) => (
                         <p key={error}>{error}</p>
                     ))}
+                    {igError && <p>Instagram accounts: {igError}</p>}
                     <button
                         type="button"
                         onClick={() => {
                             setLoading(true);
                             setLookupErrors([]);
+                            setIgError('');
                             setRetry((value) => value + 1);
+                            setIgRetry((value) => value + 1);
                         }}
                         className="underline"
                     >
@@ -534,7 +573,11 @@ export default function AdCreativeStep({ onNext, onBack }) {
                             label="Facebook Page"
                             value={creativeData.pageId}
                             options={pages}
-                            onChange={(id) => update('pageId', id)}
+                            onChange={(id) => {
+                                setIgLoading(true);
+                                setIgError('');
+                                update('pageId', id);
+                            }}
                             loading={loading}
                             required
                             error={
@@ -557,18 +600,37 @@ export default function AdCreativeStep({ onNext, onBack }) {
                             </button>
                         )}
                     </div>
-                    <SearchableSelect
-                        label="Instagram account"
-                        value={creativeData.instagramId || ''}
-                        options={[{ id: '', name: 'Use Facebook Page (default)' }, ...instagram]}
-                        onChange={(id) => update('instagramId', id || null)}
-                        loading={loading}
-                        error={
-                            errors.find((error) => error.field === 'creativeData.instagramId')
-                                ?.message
-                        }
-                        placeholder="Search Instagram accounts..."
-                    />
+                    <div>
+                        <SearchableSelect
+                            label="Instagram account"
+                            value={creativeData.instagramId || ''}
+                            options={[
+                                { id: '', name: 'Use Facebook Page (default)' },
+                                ...instagram,
+                            ]}
+                            onChange={(id) => update('instagramId', id || null)}
+                            loading={loading || igLoading}
+                            preserveOrder
+                            error={
+                                errors.find((error) => error.field === 'creativeData.instagramId')
+                                    ?.message || igError
+                            }
+                            placeholder="Search Instagram accounts..."
+                        />
+                        {!loading && !igLoading && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIgLoading(true);
+                                    setIgError('');
+                                    setIgRetry((value) => value + 1);
+                                }}
+                                className="mt-1 text-xs text-muted hover:text-primary underline"
+                            >
+                                Refresh Instagram ({instagram.length})
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 <section aria-label="Ad group setup mode" className="space-y-3">
