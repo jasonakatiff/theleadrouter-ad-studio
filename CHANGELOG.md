@@ -1,5 +1,16 @@
 # Changelog
 
+## Custom audience discovery and page-linked Instagram selection — unreleased
+
+Custom audience loading in Step 3 now avoids concurrent Meta budget collisions, caps heavy cursor
+pagination, merges Business Manager and primary audience lookups, caches results with an inline
+refresh button, and surfaces lookup errors directly under the audience picker.
+
+Instagram selection in Step 4 now queries the selected Facebook Page's own connected Instagram
+account (including a page-token fallback when needed) alongside the ad account's connected and
+assigned Instagram accounts, displays the Page's own Instagram first below the Page default,
+refreshes when the selected Page changes, and validates the Page's Instagram in campaign preflight.
+
 ## Ad Studio positioned as where agents and humans launch and optimize ads together — unreleased
 
 The login screen, page description, README and brand guidelines now present Ad Studio as the

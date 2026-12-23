@@ -9,6 +9,7 @@ from facebook_business.adobjects.adimage import AdImage
 from facebook_business.adobjects.adcreative import AdCreative
 from facebook_business.adobjects.ad import Ad
 from facebook_business.adobjects.advideo import AdVideo
+from facebook_business.adobjects.page import Page
 from dotenv import load_dotenv
 from pathlib import Path
 from facebook_business.adobjects.user import User
@@ -84,11 +85,360 @@ class FacebookService:
     def get_account_details(self, ad_account_id):
         return dict(self._get_account(ad_account_id).api_get(fields=['id', 'name', 'currency', 'timezone_name', 'min_daily_budget']))
 
-    def get_custom_audiences(self, ad_account_id):
-        return [dict(item) for item in self._get_account(ad_account_id).get_custom_audiences(fields=['id', 'name', 'subtype'], params={'limit': 200})]
+    @staticmethod
+    def _collect_cursor(cursor, max_items=500, *, allow_partial=False):
+        from app.delivery.budget import RequestDeferred
 
-    def get_instagram_accounts(self, ad_account_id):
-        return [dict(item) for item in self._get_account(ad_account_id).get_instagram_accounts(fields=['id', 'username'], params={'limit': 200})]
+        items = []
+        try:
+            for item in cursor:
+                items.append(dict(item))
+                if len(items) >= max_items:
+                    break
+        except RequestDeferred:
+            raise
+        except Exception:
+            if allow_partial and items:
+                return items
+            raise
+        return items
+
+    def get_custom_audiences(self, ad_account_id, force_refresh=False):
+        if not self.api:
+            self.initialize()
+        normalized_account_id = (
+            ad_account_id
+            if str(ad_account_id).startswith('act_')
+            else f'act_{ad_account_id}'
+        )
+
+        def load():
+            from app.delivery.budget import RequestDeferred
+
+            account = self._get_account(normalized_account_id)
+            merged = {}
+            any_succeeded = False
+            primary_error = None
+
+            def add_audiences(raw_items):
+                for raw in raw_items:
+                    item = dict(raw) if not isinstance(raw, dict) else raw
+                    audience_id = str(item.get('id') or '').strip()
+                    if not audience_id:
+                        continue
+                    name = str(item.get('name') or '').strip()
+                    subtype = str(item.get('subtype') or '').strip()
+                    existing = merged.get(audience_id)
+                    if existing is None:
+                        merged[audience_id] = {
+                            'id': audience_id,
+                            'name': name or audience_id,
+                            'subtype': subtype,
+                        }
+                    else:
+                        if existing['name'] == audience_id and name:
+                            existing['name'] = name
+                        if not existing['subtype'] and subtype:
+                            existing['subtype'] = subtype
+
+            def fetch_with_params(extra_params=None):
+                params = {'limit': 100, 'summary': False}
+                if extra_params:
+                    params.update(extra_params)
+                try:
+                    return self._collect_cursor(
+                        account.get_custom_audiences(
+                            fields=['id', 'name', 'subtype'],
+                            params=params,
+                        ),
+                        allow_partial=True,
+                    )
+                except RequestDeferred:
+                    raise
+                except Exception:
+                    return self._collect_cursor(
+                        account.get_custom_audiences(
+                            fields=['id', 'name'],
+                            params=params,
+                        ),
+                        allow_partial=True,
+                    )
+
+            try:
+                add_audiences(fetch_with_params())
+                any_succeeded = True
+            except RequestDeferred:
+                raise
+            except Exception as exc:
+                primary_error = exc
+
+            business_id = None
+            try:
+                account_meta = dict(account.api_get(fields=['business']))
+                business = account_meta.get('business')
+                if isinstance(business, dict):
+                    business_id = business.get('id')
+            except RequestDeferred:
+                raise
+            except Exception:
+                business_id = None
+
+            if business_id:
+                try:
+                    add_audiences(fetch_with_params({'business_id': str(business_id)}))
+                    any_succeeded = True
+                except RequestDeferred:
+                    raise
+                except Exception as exc:
+                    if primary_error is None:
+                        primary_error = exc
+
+            if not merged:
+                try:
+                    add_audiences(fetch_with_params({'fetch_primary_audience': True}))
+                    any_succeeded = True
+                except RequestDeferred:
+                    raise
+                except Exception as exc:
+                    if primary_error is None:
+                        primary_error = exc
+
+            if not any_succeeded and primary_error is not None:
+                raise primary_error
+
+            return sorted(
+                merged.values(),
+                key=lambda audience: audience.get('name', '').casefold(),
+            )
+
+        engine = getattr(getattr(self.api, '_request_budget', None), 'engine', None)
+        if engine is not None:
+            from app.delivery.cache import cached_metadata
+            from app.delivery import config
+
+            cache_key = (
+                'custom_audiences:v2:'
+                + config.GRAPH_VERSION
+                + ':'
+                + normalized_account_id
+            )
+            return cached_metadata(
+                cache_key,
+                self.access_token,
+                engine,
+                load,
+                force_refresh=force_refresh,
+            )
+        return load()
+
+    def _fetch_page_instagram_candidates(self, target_page_id):
+        from app.delivery.budget import RequestDeferred
+
+        page_obj = Page(target_page_id, api=self.api)
+        candidates = []
+        any_succeeded = False
+        first_error = None
+
+        for field_name in (
+            'connected_instagram_account',
+            'instagram_business_account',
+        ):
+            data = None
+            last_exc = None
+            for field_spec in (
+                f'{field_name}{{id,username,name}}',
+                f'{field_name}{{id,username}}',
+                field_name,
+            ):
+                try:
+                    data = dict(page_obj.api_get(fields=[field_spec]))
+                    any_succeeded = True
+                    last_exc = None
+                    break
+                except RequestDeferred:
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+            if last_exc is not None and first_error is None:
+                first_error = last_exc
+            linked = data.get(field_name) if isinstance(data, dict) else None
+            if isinstance(linked, dict):
+                candidates.append(linked)
+
+        try:
+            page_igs = self._collect_cursor(
+                page_obj.get_instagram_accounts(
+                    fields=['id', 'username'],
+                    params={'limit': 200, 'summary': False},
+                ),
+                allow_partial=True,
+            )
+            any_succeeded = True
+            candidates.extend(page_igs)
+        except RequestDeferred:
+            raise
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+
+        return candidates, any_succeeded, first_error
+
+    def get_instagram_accounts(self, ad_account_id, page_id=None, force_refresh=False):
+        if not self.api:
+            self.initialize()
+        normalized_account_id = (
+            ad_account_id
+            if str(ad_account_id).startswith('act_')
+            else f'act_{ad_account_id}'
+        )
+        normalized_page_id = str(page_id).strip() if page_id else None
+
+        def load():
+            from app.delivery.budget import RequestDeferred, create_api
+
+            account = self._get_account(normalized_account_id)
+            merged = {}
+            any_succeeded = False
+            primary_error = None
+
+            def add_accounts(raw_items, *, from_page=False):
+                added = False
+                for raw in raw_items:
+                    if not raw:
+                        continue
+                    item = dict(raw) if not isinstance(raw, dict) else raw
+                    ig_id = str(item.get('id') or '').strip()
+                    if not ig_id:
+                        continue
+                    added = True
+                    username = str(item.get('username') or '').strip().lstrip('@')
+                    name = str(item.get('name') or '').strip()
+                    existing = merged.get(ig_id)
+                    if existing is None:
+                        merged[ig_id] = {
+                            'id': ig_id,
+                            'username': username,
+                            'name': name or username or ig_id,
+                            'is_page_account': from_page,
+                        }
+                    else:
+                        if from_page:
+                            existing['is_page_account'] = True
+                        if not existing['username'] and username:
+                            existing['username'] = username
+                        if (
+                            not existing['name'] or existing['name'] == ig_id
+                        ) and (name or username):
+                            existing['name'] = name or username
+                return added
+
+            if normalized_page_id:
+                page_candidates, page_ok, page_err = self._fetch_page_instagram_candidates(
+                    normalized_page_id
+                )
+                if page_ok:
+                    any_succeeded = True
+                if page_err is not None and primary_error is None:
+                    primary_error = page_err
+                found_page_ig = add_accounts(page_candidates, from_page=True)
+                if not found_page_ig:
+                    page_token = None
+                    try:
+                        token_data = dict(
+                            Page(normalized_page_id, api=self.api).api_get(
+                                fields=['access_token']
+                            )
+                        )
+                        raw_token = token_data.get('access_token')
+                        if isinstance(raw_token, str) and raw_token.strip():
+                            page_token = raw_token.strip()
+                    except RequestDeferred:
+                        raise
+                    except Exception:
+                        page_token = None
+                    if page_token:
+                        budget = getattr(self.api, '_request_budget', None)
+                        page_api = create_api(
+                            access_token=page_token,
+                            app_id=self.app_id,
+                            app_secret=self.app_secret,
+                            budget=budget,
+                        )
+                        page_api._budget_account_id = normalized_account_id
+                        page_service = FacebookService.__new__(FacebookService)
+                        page_service.api = page_api
+                        (
+                            token_candidates,
+                            token_ok,
+                            token_err,
+                        ) = page_service._fetch_page_instagram_candidates(
+                            normalized_page_id
+                        )
+                        if token_ok:
+                            any_succeeded = True
+                        if token_err is not None and primary_error is None:
+                            primary_error = token_err
+                        add_accounts(token_candidates, from_page=True)
+
+            for loader in (
+                lambda: account.get_instagram_accounts(
+                    fields=['id', 'username'],
+                    params={'limit': 200, 'summary': False},
+                ),
+                lambda: account.get_connected_instagram_accounts(
+                    fields=['id', 'username'],
+                    params={'limit': 200, 'summary': False},
+                ),
+            ):
+                try:
+                    add_accounts(
+                        self._collect_cursor(loader(), allow_partial=True),
+                        from_page=False,
+                    )
+                    any_succeeded = True
+                except RequestDeferred:
+                    raise
+                except Exception as exc:
+                    if primary_error is None:
+                        primary_error = exc
+
+            if not any_succeeded and primary_error is not None:
+                raise primary_error
+
+            return sorted(
+                merged.values(),
+                key=lambda item: (
+                    not item.get('is_page_account', False),
+                    (
+                        item.get('username')
+                        or item.get('name')
+                        or item.get('id')
+                        or ''
+                    ).casefold(),
+                ),
+            )
+
+        engine = getattr(getattr(self.api, '_request_budget', None), 'engine', None)
+        if engine is not None:
+            from app.delivery.cache import cached_metadata
+            from app.delivery import config
+
+            cache_key = (
+                'instagram_accounts:v2:'
+                + config.GRAPH_VERSION
+                + ':'
+                + normalized_account_id
+                + ':'
+                + (normalized_page_id or 'all')
+            )
+            return cached_metadata(
+                cache_key,
+                self.access_token,
+                engine,
+                load,
+                force_refresh=force_refresh,
+            )
+        return load()
 
     def _get_account(self, ad_account_id=None):
         """Helper to get AdAccount object."""

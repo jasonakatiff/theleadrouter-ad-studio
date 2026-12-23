@@ -10,16 +10,18 @@ export function SearchableSelect({
     placeholder = 'Search...',
     required = false,
     disabled = false,
+    preserveOrder = false,
 }) {
     const id = useId();
     const [query, setQuery] = useState('');
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(-1);
-    const filtered = [...options]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .filter((option) =>
-            `${option.name} ${option.id}`.toLowerCase().includes(query.toLowerCase()),
-        );
+    const ordered = preserveOrder
+        ? [...options]
+        : [...options].sort((a, b) => a.name.localeCompare(b.name));
+    const filtered = ordered.filter((option) =>
+        `${option.name} ${option.id}`.toLowerCase().includes(query.toLowerCase()),
+    );
     const selected = options.find((option) => option.id === value);
     const select = (next) => {
         onChange(next);
