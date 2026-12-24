@@ -14,13 +14,16 @@ test('the app applies its script policy before loading any script', () => {
   expect(doc.querySelector('meta[http-equiv], script')).toBe(policy)
 })
 
-test.each(['nginx.conf', 'nginx.conf.template'])('%s protects the HTML shell', file => {
+test.each(['nginx.conf', 'nginx.conf.template'])('%s protects the HTML shell and server responses', file => {
   const config = readFileSync(file, 'utf8')
   const shell = config.match(/location = \/index\.html\s*\{([^}]+)\}/)?.[1]
   expect(shell).toContain('add_header Cache-Control "no-store" always')
   expect(shell).toContain("frame-ancestors 'none'")
   expect(shell).toContain('add_header X-Frame-Options DENY always')
   expect(shell).toContain('add_header X-Content-Type-Options nosniff always')
+  expect(config).toContain('location ~ /\\. {')
+  expect(config).toContain('deny all;')
+  expect(config).toContain('add_header Referrer-Policy strict-origin-when-cross-origin always;')
 })
 
 test('the API proxy preserves the browser host and port on redirects', () => {
@@ -34,12 +37,21 @@ test.each([
   ['https://test-api.example.com/api/v1', ' https://test-api.example.com'],
   ['https://api.example.com:8443/api/v1', ' https://api.example.com:8443'],
   [undefined, ' http://localhost:8000'],
-])('the built page limits backend connections for %s', (apiUrl, origin) => {
+])('the built page limits backend connections and media origins for %s', (apiUrl, origin) => {
   const plugin = browserPolicy()
   plugin.configResolved({ env: { VITE_API_URL: apiUrl } })
   const html = plugin.transformIndexHtml(readFileSync('index.html', 'utf8'), {})
   const connect = html.match(/connect-src [^;]+/)[0]
+  const imgSrc = html.match(/img-src [^;]+/)[0]
+  const mediaSrc = html.match(/media-src [^;]+/)[0]
   expect(connect).toBe(`connect-src 'self'${origin} blob: https://generativelanguage.googleapis.com https://graph.facebook.com`)
+  if (origin) {
+    expect(imgSrc).toContain(`img-src 'self'${origin}`)
+    expect(mediaSrc).toContain(`media-src 'self'${origin}`)
+  } else {
+    expect(imgSrc).not.toContain('http://localhost:8000')
+    expect(mediaSrc).not.toContain('http://localhost:8000')
+  }
   expect(html).toContain("script-src 'self';")
 })
 

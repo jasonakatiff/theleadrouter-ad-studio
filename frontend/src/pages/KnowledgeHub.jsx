@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, GraduationCap } from 'lucide-react';
 import { formatPublished, loadKnowledgeHub } from '../lib/knowledgeHub';
+import { safeExternalUrl } from '../utils/safeUrl';
 
 export default function KnowledgeHub() {
     const [hub, setHub] = useState(null),
@@ -96,7 +97,7 @@ export default function KnowledgeHub() {
                                     </p>
                                     <h2 className="font-semibold leading-snug">
                                         <a
-                                            href={post.url}
+                                            href={safeExternalUrl(post.url) || undefined}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="hover:underline"

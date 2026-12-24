@@ -35,9 +35,9 @@ app = FastAPI(
     description="Automate research, creative generation, campaigns, reporting, and workspaces. Use a user API key in the Bearer Authorization header; keys inherit current user permissions. Download Markdown guides and the OpenAPI bundle from /api/v1/help/download.",
     contact={"name": "theLeadRouter.com", "url": "https://theleadrouter.com"},
     version="2.0.0-rc.1",
-    openapi_url="/api/v1/openapi.json",
-    docs_url="/api/v1/docs",
-    redoc_url="/api/v1/redoc",
+    openapi_url="/api/v1/openapi.json" if settings.PUBLIC_DOCS_ENABLED else None,
+    docs_url="/api/v1/docs" if settings.PUBLIC_DOCS_ENABLED else None,
+    redoc_url="/api/v1/redoc" if settings.PUBLIC_DOCS_ENABLED else None,
 )
 
 @app.exception_handler(InstallationError)
@@ -104,9 +104,17 @@ async def add_security_headers(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+def parse_trusted_proxies(raw_value: str) -> list[str]:
+    cleaned = (raw_value or "*").strip()
+    if cleaned == "*":
+        return ["*"]
+    hosts = [host.strip() for host in cleaned.split(",") if host.strip()]
+    return hosts or ["*"]
+
+
 # Railway terminates HTTPS at its reverse proxy before forwarding to the app.
 trusted_proxies = os.getenv("TRUSTED_PROXIES", "*")
-app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=[trusted_proxies] if trusted_proxies != "*" else ["*"])
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=parse_trusted_proxies(trusted_proxies))
 
 app.add_middleware(TelemetryMiddleware)
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { loadKnowledgeHub } from '../lib/knowledgeHub';
+import { safeExternalUrl } from '../utils/safeUrl';
 
 export function KnowledgeHubTeaser() {
     const [posts, setPosts] = useState([]);
@@ -25,7 +26,7 @@ export function KnowledgeHubTeaser() {
             {posts.map((post) => (
                 <a
                     key={post.slug}
-                    href={post.url}
+                    href={safeExternalUrl(post.url) || undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                 >
