@@ -201,7 +201,9 @@ class BrandScraperService:
 
                 except Exception as e:
                     capture_exception(e, "brand_scraper._fetch_page_ads")
-                    print(f"API error: {e}, falling back to Playwright")
+                    status_code = getattr(getattr(e, "response", None), "status_code", None)
+                    detail = f"HTTP {status_code}" if status_code is not None else type(e).__name__
+                    print(f"API error ({detail}), falling back to Playwright")
                     return await self._playwright_scrape_ads(
                         page_id, limit, is_search=False, country=country, active_status=active_status,
                     )

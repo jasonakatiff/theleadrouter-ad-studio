@@ -6,6 +6,7 @@ Usage (run from the `backend/` directory so the `app` package resolves):
     python scripts/create_api_key.py --name "ads-studio-agent (Telegram bot)" --scopes ads:read ads:draft
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import secrets
 import sys
@@ -36,10 +37,19 @@ def main() -> None:
         choices=sorted(ALLOWED_SCOPES),
         help="One or more of: ads:read ads:draft (ads:publish/ads:spend do not exist as bot scopes)",
     )
+    parser.add_argument(
+        "--expires-days",
+        type=int,
+        default=90,
+        help="Days until the key expires (must be between 1 and 365; default 90).",
+    )
     args = parser.parse_args()
+    if args.expires_days < 1 or args.expires_days > 365:
+        parser.error("--expires-days must be between 1 and 365")
 
     raw_key = f"{KEY_PREFIX}_{secrets.token_urlsafe(32)}"
     key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+    expires_at = datetime.now(timezone.utc) + timedelta(days=args.expires_days)
 
     db = SessionLocal()
     try:
@@ -48,6 +58,7 @@ def main() -> None:
             key_hash=key_hash,
             scopes=list(args.scopes),
             created_by_user_id=args.created_by_user_id,
+            expires_at=expires_at,
         )
         db.add(api_key)
         db.commit()

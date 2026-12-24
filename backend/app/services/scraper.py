@@ -71,7 +71,9 @@ class FacebookAdsLibraryAPI:
                 return ads
             except Exception as e:
                 capture_exception(e, "scraper.search_ads")
-                print(f"API search failed: {e}, falling back to scraper")
+                status_code = getattr(getattr(e, "response", None), "status_code", None)
+                detail = f"HTTP {status_code}" if status_code is not None else type(e).__name__
+                print(f"API search failed ({detail}), falling back to scraper")
 
         # Fallback to scraper
         return await self._fallback_search(query, limit, country, offset, exclude_ids or [], negative_keywords or [])

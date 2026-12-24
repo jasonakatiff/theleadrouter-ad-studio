@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from typing import Dict, Any, Optional
-from app.services.facebook_service import FacebookService, FacebookConnectionError, resolve_facebook_service
+from app.services.facebook_service import (
+    FacebookService,
+    FacebookConnectionError,
+    resolve_facebook_service,
+    sanitize_meta_error,
+)
 from app.models import FacebookAd, FacebookAdSet, FacebookCampaign, MetaAdsConnection, User
 from app.delivery.schemas import AdRequest
 from app.delivery.docs import DeliveryJobResult, LegacyDeliveryConflict
@@ -39,6 +44,20 @@ def raise_if_budget_busy(error):
             }},
             headers={"Retry-After": str(max(1, int((error.until - now_utc()).total_seconds()) + 1))},
         )
+
+
+def _raise_meta_error(error: Exception, context: str, *, status_code: int = 500, value_error_status: int = 422):
+    raise_if_budget_busy(error)
+    capture_exception(error, context)
+    if isinstance(error, ValueError):
+        raise HTTPException(
+            status_code=value_error_status,
+            detail=sanitize_meta_error(error),
+        ) from None
+    raise HTTPException(
+        status_code=status_code,
+        detail=sanitize_meta_error(error),
+    ) from None
 
 
 PROVIDER = "meta-ads"
@@ -221,9 +240,7 @@ def get_ad_accounts(
     try:
         return service.get_ad_accounts(force_refresh=refresh)
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.get_ad_accounts")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.get_ad_accounts")
 
 @router.get("/campaigns")
 def read_campaigns(
@@ -236,9 +253,7 @@ def read_campaigns(
         # Convert FB objects to dicts
         return [dict(c) for c in campaigns]
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.read_campaigns")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.read_campaigns")
 
 @router.post("/campaigns")
 def create_campaign(
@@ -248,17 +263,10 @@ def create_campaign(
     current_user: User = Depends(require_permission("campaigns:write"))
 ):
     try:
-        # Check if ad_account_id is in query or body (body takes precedence if we structured it that way, but here we use query or separate param)
-        # For POST, usually better to have it in the body or query. Let's support query for consistency with GET
         result = service.create_campaign(campaign, ad_account_id)
         return dict(result)
-    except ValueError as e:
-        capture_exception(e, "facebook.create_campaign")
-        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.create_campaign")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.create_campaign", value_error_status=400)
 
 @router.get("/pixels")
 def read_pixels(
@@ -271,9 +279,7 @@ def read_pixels(
         # Convert FB objects to dicts
         return [dict(p) for p in pixels]
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.read_pixels")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.read_pixels")
 
 @router.get("/pages")
 def read_pages(
@@ -286,9 +292,7 @@ def read_pages(
         pages = service.get_pages(ad_account_id, force_refresh=refresh)
         return pages
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.read_pages")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.read_pages")
 
 
 @router.get("/adsets")
@@ -302,9 +306,7 @@ def read_adsets(
         adsets = service.get_adsets(ad_account_id, campaign_id)
         return [dict(a) for a in adsets]
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.read_adsets")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.read_adsets")
 
 @router.post("/adsets")
 def create_adset(
@@ -316,13 +318,8 @@ def create_adset(
     try:
         result = service.create_adset(adset, ad_account_id)
         return dict(result)
-    except ValueError as e:
-        capture_exception(e, "facebook.create_adset")
-        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.create_adset")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.create_adset", value_error_status=400)
 
 @router.post("/creatives")
 def create_creative(
@@ -334,13 +331,8 @@ def create_creative(
     try:
         result = service.create_creative(creative, ad_account_id)
         return dict(result)
-    except ValueError as e:
-        capture_exception(e, "facebook.create_creative")
-        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.create_creative")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.create_creative", value_error_status=400)
 
 @router.post(
     "/ads", status_code=202,
@@ -378,9 +370,7 @@ def read_ads(
         ads = service.get_ads(adset_id)
         return [dict(a) for a in ads]
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.read_ads")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.read_ads")
 
 
 @router.get("/insights")
@@ -412,9 +402,7 @@ def read_insights(
         )
         return rows
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.read_insights")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.read_insights")
 
 @router.post("/campaigns/save")
 def save_campaign_locally(
@@ -587,12 +575,8 @@ def upload_image(
         return {"image_hash": image_hash}
     except HTTPException:
         raise
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.upload_image")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.upload_image")
 
 @router.post("/upload-video")
 def upload_video(
@@ -630,12 +614,8 @@ def upload_video(
         return result
     except HTTPException:
         raise
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.upload_video")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.upload_video")
 
 @router.get("/video-status/{video_id}")
 def get_video_status(
@@ -652,12 +632,8 @@ def get_video_status(
     """
     try:
         return service.get_video_status(video_id)
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.get_video_status")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.get_video_status")
 
 @router.get("/video-thumbnails/{video_id}")
 def get_video_thumbnails(
@@ -673,12 +649,8 @@ def get_video_thumbnails(
     try:
         thumbnails = service.get_video_thumbnails(video_id)
         return {"thumbnails": thumbnails}
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.get_video_thumbnails")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.get_video_thumbnails")
 
 @router.get("/locations/search")
 def search_locations(
@@ -693,9 +665,7 @@ def search_locations(
         locations = service.search_locations(q, type, limit, ad_account_id)
         return [dict(loc) for loc in locations]
     except Exception as e:
-        raise_if_budget_busy(e)
-        capture_exception(e, "facebook.search_locations")
-        raise HTTPException(status_code=500, detail=str(e))
+        _raise_meta_error(e, "facebook.search_locations")
 
 
 @router.get('/custom-audiences')
@@ -708,9 +678,7 @@ def read_custom_audiences(
     try:
         return service.get_custom_audiences(ad_account_id, force_refresh=refresh)
     except Exception as error:
-        raise_if_budget_busy(error)
-        capture_exception(error, "facebook.read_custom_audiences")
-        raise HTTPException(status_code=502, detail=str(error))
+        _raise_meta_error(error, "facebook.read_custom_audiences", status_code=502)
 
 
 @router.get('/instagram-accounts')
@@ -730,6 +698,4 @@ def read_instagram_accounts(
             force_refresh=refresh,
         )
     except Exception as error:
-        raise_if_budget_busy(error)
-        capture_exception(error, "facebook.read_instagram_accounts")
-        raise HTTPException(status_code=502, detail=str(error))
+        _raise_meta_error(error, "facebook.read_instagram_accounts", status_code=502)

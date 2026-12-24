@@ -17,7 +17,11 @@ from app.api.v1.tiktok_ads import _date_range
 from app.core.token_encryption import decrypt_token
 from app.database import get_db
 from app.models import GoogleAdsConnection, TikTokAdsConnection, User
-from app.services.facebook_service import resolve_facebook_service
+from app.services.facebook_service import (
+    resolve_facebook_service,
+    sanitize_meta_error,
+    validate_meta_account_id,
+)
 from app.services.google_ads_service import (
     get_campaign_performance,
     get_valid_access_token,
@@ -51,7 +55,7 @@ def _normalize(platform: str, campaign_name: str, spend: float, impressions: int
 def _fetch_meta_rows(db: Session, user_id: str, ad_account_id: Optional[str], date_preset: str) -> List[Dict[str, Any]]:
     service = resolve_facebook_service(db, user_id)
     if service.ad_account_id is None and ad_account_id:
-        service.ad_account_id = ad_account_id
+        service.ad_account_id = validate_meta_account_id(ad_account_id)
     campaigns = service.get_campaigns(service.ad_account_id)
     rows = []
     for campaign in campaigns:
@@ -137,14 +141,8 @@ async def build_overview(
     try:
         rows.extend(_fetch_meta_rows(db, user_id, ad_account_id, date_preset))
     except Exception as exc:  # Meta config/API errors shouldn't block Google's rows
-        # A bare "NoneType ... encode" means no token at all (env fallback empty
-        # and no per-user connection) — translate to a user-actionable message
-        # instead of surfacing the raw SDK/NoneType traceback text.
         capture_exception(exc, "overview.build_overview")
-        message = str(exc)
-        if "NoneType" in message or ("encode" in message and "None" in message):
-            message = "No connected Meta Ads account. Connect Meta Ads in Facebook Campaigns first."
-        errors["meta"] = message
+        errors["meta"] = sanitize_meta_error(exc)
 
     try:
         rows.extend(await _fetch_google_rows(db, user_id, date_preset))

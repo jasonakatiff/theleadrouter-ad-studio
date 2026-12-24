@@ -1,9 +1,10 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 
 from app.database import get_db
-from app.models import User, Role, Permission
+from app.models import ApiKey, Permission, RefreshToken, Role, User
 from app.core.security import get_password_hash
 from app.core.deps import get_current_superuser, require_role
 from app.schemas.auth import (
@@ -75,11 +76,25 @@ async def update_user(
     if user_update.name is not None:
         user.name = user_update.name
 
+    credentials_invalidated = False
     if user_update.password is not None:
         user.hashed_password = get_password_hash(user_update.password)
+        credentials_invalidated = True
 
     if user_update.is_active is not None:
         user.is_active = user_update.is_active
+        if user_update.is_active is False:
+            credentials_invalidated = True
+
+    if credentials_invalidated:
+        now = datetime.now(timezone.utc)
+        db.query(RefreshToken).filter(RefreshToken.user_id == user.id).delete(
+            synchronize_session=False
+        )
+        db.query(ApiKey).filter(
+            ApiKey.created_by_user_id == user.id,
+            ApiKey.revoked_at.is_(None),
+        ).update({ApiKey.revoked_at: now}, synchronize_session=False)
 
     db.commit()
     db.refresh(user)
