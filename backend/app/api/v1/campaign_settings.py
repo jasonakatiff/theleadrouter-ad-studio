@@ -373,8 +373,11 @@ def preflight(
                 "Ad account minimum daily budget is unavailable. Sync the ad account."
             )
         if campaign.get("isExisting"):
+            fb_campaign_id = str(campaign.get("fbCampaignId") or "")
+            if not re.fullmatch(r"[0-9]+", fb_campaign_id):
+                raise CampaignValidationError("Select a valid existing campaign.")
             live = dict(
-                Campaign(campaign.get("fbCampaignId"), api=service.api).api_get(
+                Campaign(fb_campaign_id, api=service.api).api_get(
                     fields=[
                         "id",
                         "name",

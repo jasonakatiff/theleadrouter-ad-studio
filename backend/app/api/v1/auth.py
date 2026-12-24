@@ -12,7 +12,7 @@ from app.core.security import (
     create_refresh_token,
     hash_refresh_token,
 )
-from app.core.deps import get_current_active_user
+from app.core.deps import get_browser_user, get_current_active_user
 from app.schemas.auth import (
     Token,
     TokenRefresh,
@@ -235,10 +235,10 @@ async def get_current_user_info(
 @router.put("/me", response_model=UserResponse)
 async def update_current_user(
     user_update: UserCreate,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_browser_user),
     db: Session = Depends(get_db)
 ):
-    """Update current user's profile"""
+    """Update current user's profile (browser session only)."""
     # Check if email is being changed and if it's already taken
     if user_update.email and user_update.email != current_user.email:
         existing = db.query(User).filter(User.email == user_update.email).first()
@@ -254,6 +254,9 @@ async def update_current_user(
 
     if user_update.password:
         current_user.hashed_password = get_password_hash(user_update.password)
+        db.query(RefreshToken).filter(RefreshToken.user_id == current_user.id).delete(
+            synchronize_session=False
+        )
 
     db.commit()
     db.refresh(current_user)
