@@ -181,6 +181,13 @@ select[aria-invalid="true"] {
 .animate-slide-in {
   animation: slide-in 160ms ease-out;
 }
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -4,6 +4,8 @@ import { BookOpen, Download, ExternalLink, Search } from 'lucide-react';
 import { API_BASE, downloadBlob } from '../lib/platformApi';
 import { useToast } from '../context/ToastContext';
 import { APP_TITLE } from '../lib/branding';
+import { WalkthroughVideoCard } from '../components/videos/WalkthroughVideoCard';
+import { ALL_WALKTHROUGH_VIDEOS } from '../content/videos';
 
 export default function Help() {
     const { showError } = useToast();
@@ -135,6 +137,25 @@ export default function Help() {
                 </div>
             )}
             {!schema && !error && <p role="status">Loading documentation…</p>}
+            <section id="walkthrough-videos" aria-labelledby="walkthrough-videos-title" className="space-y-3">
+                <div>
+                    <h2 id="walkthrough-videos-title" className="font-semibold">
+                        Welcome & walkthrough videos
+                    </h2>
+                    <p className="text-sm text-muted mt-1">
+                        Short guided tours showing how human media buyers and AI agents operate together in {APP_TITLE}.
+                    </p>
+                </div>
+                <div className="grid lg:grid-cols-3 gap-4 items-start">
+                    {ALL_WALKTHROUGH_VIDEOS.map((video) => (
+                        <WalkthroughVideoCard
+                            key={video.id}
+                            video={video}
+                            compact
+                        />
+                    ))}
+                </div>
+            </section>
             <section aria-labelledby="user-guides-title">
                 <h2 id="user-guides-title" className="font-semibold mb-3">
                     User guides · Markdown

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Search, Wand2, Target, ArrowUpRight, ArrowRight, Clock3, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { QuickStartVideoStrip } from '../components/videos/QuickStartVideoStrip';
+import { WELCOME_VIDEOS } from '../content/videos';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 const workflow = [
@@ -117,6 +119,9 @@ export default function Dashboard() {
                         </Link>
                     );
                 })}
+            </div>
+            <div className="mb-6">
+                <QuickStartVideoStrip videos={WELCOME_VIDEOS} />
             </div>
             <section className="studio-panel">
                 <div className="panel-heading">

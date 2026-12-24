@@ -1,0 +1,228 @@
+{
+  "id": "welcome-03-creative-analytics-and-ai-agents",
+  "series": "onboarding",
+  "format": "landscape",
+  "episode": 3,
+  "topic": "agents",
+  "title": "Closed-Loop Creative Analytics & Guarded AI Agent Controls",
+  "youtubeTitle": "How to Connect Claude Code & AI Agents to Meta Ads Safely | Ad Studio Guardrails",
+  "youtubeHashtags": [
+    "#AdStudio",
+    "#AIMarketingAgents",
+    "#ClaudeCode"
+  ],
+  "thumbnailHook": {
+    "badge": "EPISODE 03 · AI AGENTS",
+    "headline": "AI Media Agents",
+    "highlight": "With Guardrails.",
+    "subheadline": "Closed-loop creative pattern testing, scoped API keys, and 50% budget caps",
+    "previewBeatIndex": 3
+  },
+  "intro": {
+    "kicker": "EPISODE 03 · ANALYTICS & AGENT GUARDRAILS",
+    "titleHtml": "Autonomous Agents, <span class=\"em-grad\">Hard Guardrails</span>",
+    "subtitle": "Give Claude Code and AI media-buying agents structured creative analytics, scoped keys, and 50% budget caps.",
+    "chips": [
+      "Saved Funnel Views",
+      "FDR Pattern Testing",
+      "Workspace Grants",
+      "Scoped Agent API Keys"
+    ]
+  },
+  "summary": "Learn how Ad Studio lets autonomous AI agents and human media buyers optimize campaigns safely — combining saved funnel reporting views, statistically verified creative pattern discovery, workspace account grants, scoped API keys, and downloadable Claude Code docs.",
+  "whyUseIt": "Instead of letting AI agents hit raw Meta or Google APIs unchecked, Ad Studio enforces paused-first launches, a 50% per-call budget change guardrail, idempotency keys, and a complete human-and-agent mutation audit trail.",
+  "whereToUseIt": "Use Reporting and Creative Analytics for closed-loop optimization, then configure agent access under Connections, API Keys, and Help & API Docs.",
+  "useCases": [
+    "Connect Claude Code or custom AI marketing agents via scoped read-only or read-and-write API keys",
+    "Discover which custom hook tags and visual styles win inside comparable ad sets using Benjamini-Hochberg FDR testing",
+    "Download the self-contained Markdown + OpenAPI + Claude Code documentation ZIP for instant agent onboarding"
+  ],
+  "searchQuestions": [
+    "How do I connect Claude Code or AI agents to manage Meta ads safely?",
+    "What guardrails prevent an AI media buying agent from overspending an ad budget?",
+    "How does Ad Studio test which creative hooks and visual traits win inside ad sets?",
+    "How do I export the Ad Studio OpenAPI spec and Claude Code guide for my agent?"
+  ],
+  "tags": [
+    "claude code media buying",
+    "ai marketing agents guardrails",
+    "autonomous media buying",
+    "meta ads api agent",
+    "creative pattern analytics",
+    "agentic marketing automation",
+    "ai ad budget guardrails",
+    "hook rate hold rate analytics",
+    "scoped api keys ai agents",
+    "openapi marketing automation",
+    "human and ai media buyers",
+    "theleadrouter ad studio"
+  ],
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "docAnchors": [
+    "claude-code",
+    "api-keys",
+    "creative-analytics"
+  ],
+  "chapters": [
+    {
+      "timeSec": 0,
+      "beatIndex": 0,
+      "label": "Saved Funnel Views"
+    },
+    {
+      "timeSec": 15,
+      "beatIndex": 1,
+      "label": "Verified Winning Traits"
+    },
+    {
+      "timeSec": 30,
+      "beatIndex": 2,
+      "label": "Workspace Account Grants"
+    },
+    {
+      "timeSec": 43,
+      "beatIndex": 3,
+      "label": "Scoped Agent API Keys"
+    },
+    {
+      "timeSec": 58,
+      "beatIndex": 4,
+      "label": "Claude Code Docs Pack"
+    }
+  ],
+  "beats": [
+    {
+      "route": "/reporting",
+      "assertHeading": "Campaign Reporting",
+      "settleMs": 1700,
+      "durationSec": 14,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Columns: Performance",
+          "atSec": 1.2,
+          "zoom": 1.5,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Save view",
+          "atSec": 4.4,
+          "zoom": 1.52,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Founder UGC",
+          "atSec": 7.6,
+          "zoom": 1.48,
+          "holdSec": 3.0
+        }
+      ],
+      "narration": "To run agentic media buying safely, human buyers and AI agents share one reporting layer — complete with preset and saved column views for spend, cost per lead, Hook Rate, and Hold Rate."
+    },
+    {
+      "route": "/creative-analytics",
+      "assertHeading": "Creative analytics",
+      "settleMs": 1800,
+      "durationSec": 14,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Success metric",
+          "atSec": 1.0,
+          "zoom": 1.46,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Stronger evidence",
+          "atSec": 4.8,
+          "zoom": 1.54,
+          "holdSec": 3.4
+        }
+      ],
+      "narration": "In Creative Analytics, Ad Studio compares tagged traits inside each ad set and highlights statistically supported winners — like our three-second utility bill stat hook paired with Founder UGC."
+    },
+    {
+      "route": "/connections",
+      "assertHeading": "Connections",
+      "settleMs": 1600,
+      "durationSec": 12,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Connections",
+          "atSec": 1.0,
+          "zoom": 1.42,
+          "holdSec": 2.0
+        },
+        {
+          "type": "focus",
+          "text": "Manual refresh",
+          "atSec": 4.2,
+          "zoom": 1.48,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "Workspace",
+          "atSec": 7.4,
+          "zoom": 1.48,
+          "holdSec": 2.4
+        }
+      ],
+      "narration": "Under Connections, workspace admins control which ad accounts each buyer or integration can see and refresh, serving cached snapshots locally so agents never hammer external ad APIs."
+    },
+    {
+      "route": "/settings/api-keys",
+      "assertHeading": "API Keys",
+      "settleMs": 1600,
+      "durationSec": 14,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Create an API key",
+          "atSec": 1.0,
+          "zoom": 1.46,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "claude-media-buyer-agent",
+          "atSec": 5.0,
+          "zoom": 1.52,
+          "holdSec": 3.6
+        }
+      ],
+      "narration": "In API Keys, issue scoped read-only or read-and-write tokens for Claude Code and autonomous agents. Every agent mutation enforces paused-first launches, fifty-percent budget change caps, and an audit trail."
+    },
+    {
+      "route": "/help",
+      "assertHeading": "Help & API Docs",
+      "settleMs": 1700,
+      "durationSec": 13,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Download all docs",
+          "atSec": 1.2,
+          "zoom": 1.5,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "Use Ad Studio from Claude Code",
+          "atSec": 5.2,
+          "zoom": 1.52,
+          "holdSec": 3.4
+        }
+      ],
+      "narration": "Finally, download the one-click Documentation Pack in Help and API Docs to drop the live OpenAPI spec and Claude Code operator guide straight into your agent project."
+    }
+  ]
+}

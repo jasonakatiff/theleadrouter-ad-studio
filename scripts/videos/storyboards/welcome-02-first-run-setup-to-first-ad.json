@@ -1,0 +1,243 @@
+{
+  "id": "welcome-02-first-run-setup-to-first-ad",
+  "series": "onboarding",
+  "format": "landscape",
+  "episode": 2,
+  "topic": "setup",
+  "title": "First-Run Setup: Connect AI Keys, Add Your Brand & Remix Winning Ads",
+  "youtubeTitle": "How to Set Up Ad Studio: Connect Gemini & fal.ai, Add Brands & Build Your First Ad",
+  "youtubeHashtags": [
+    "#AdStudio",
+    "#SelfHosted",
+    "#MetaAds"
+  ],
+  "thumbnailHook": {
+    "badge": "EPISODE 02 · QUICK SETUP",
+    "headline": "Install to First Ad",
+    "highlight": "In 3 Minutes.",
+    "subheadline": "Connect your own AI keys, add your brand, and remix winning blueprints",
+    "previewBeatIndex": 4
+  },
+  "intro": {
+    "kicker": "EPISODE 02 · FIRST-RUN SETUP",
+    "titleHtml": "Install to First Ad <span class=\"em-grad\">in Minutes</span>",
+    "subtitle": "Connect your own Gemini and fal.ai keys, add your brand and offer, and remix proven ad blueprints.",
+    "chips": [
+      "Guided Setup Wizard",
+      "Encrypted AI Keys",
+      "Brands & Products",
+      "Ad Remix Blueprints"
+    ]
+  },
+  "summary": "Walk through Ad Studio's four-step First-Run Setup Wizard right after deploying — connecting your own Google Gemini and fal.ai keys, setting up your brand and product catalog, and remixing winning ad templates.",
+  "whyUseIt": "Ad Studio is self-hosted and bring-your-own-key: connecting Gemini and fal.ai once in the wizard unlocks copy generation, visual metadata tagging, and blueprint remixing across your entire team.",
+  "whereToUseIt": "Opens automatically on your first administrator login at /setup, and remains accessible anytime via Brands, Products, and Ad Remix.",
+  "useCases": [
+    "Complete first-run installation setup right after deploying Ad Studio on Railway or Docker",
+    "Connect encrypted Google Gemini and fal.ai API keys with zero .env file edits",
+    "Set up multi-brand voice guidelines and remix winning ad blueprints into fresh creatives"
+  ],
+  "searchQuestions": [
+    "What happens right after installing theLeadRouter Ad Studio on Railway?",
+    "How do I connect Google Gemini and fal.ai API keys in Ad Studio?",
+    "How do I set up brands, products, and customer profiles for AI ad generation?",
+    "How does the Ad Remix Engine turn winning ads into reusable brand blueprints?"
+  ],
+  "tags": [
+    "self hosted ad generator",
+    "ad studio setup guide",
+    "railway ad studio template",
+    "gemini ad copy generator",
+    "fal ai ad creative",
+    "ad remix engine",
+    "ai ad creative builder",
+    "bring your own key ai marketing",
+    "facebook ad template remix",
+    "brand voice ad generator",
+    "open source ad studio",
+    "theleadrouter ad studio"
+  ],
+  "audiences": [
+    "admin",
+    "editor"
+  ],
+  "docAnchors": [
+    "getting-started",
+    "brands-products-profiles",
+    "creative-building"
+  ],
+  "chapters": [
+    {
+      "timeSec": 0,
+      "beatIndex": 0,
+      "label": "First-Run Welcome Step"
+    },
+    {
+      "timeSec": 14,
+      "beatIndex": 1,
+      "label": "Connect Gemini & fal.ai"
+    },
+    {
+      "timeSec": 28,
+      "beatIndex": 2,
+      "label": "Add Brand & Product"
+    },
+    {
+      "timeSec": 41,
+      "beatIndex": 3,
+      "label": "Multi-Brand Catalog"
+    },
+    {
+      "timeSec": 54,
+      "beatIndex": 4,
+      "label": "Ad Remix Blueprints"
+    }
+  ],
+  "beats": [
+    {
+      "route": "/setup",
+      "setupStep": "welcome",
+      "assertHeading": "Let’s set up your workspace",
+      "settleMs": 1600,
+      "durationSec": 13,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Your application is installed.",
+          "atSec": 1.0,
+          "zoom": 1.44,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "1. Connect AI",
+          "atSec": 4.6,
+          "zoom": 1.5,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Start setup",
+          "atSec": 8.0,
+          "zoom": 1.52,
+          "holdSec": 2.4
+        }
+      ],
+      "narration": "Right after deploying Ad Studio and signing in as owner, the guided First-Run Setup Wizard walks you from a clean install to your first downloadable ad creative in four quick steps."
+    },
+    {
+      "route": "/setup",
+      "setupStep": "providers",
+      "assertHeading": "Let’s set up your workspace",
+      "settleMs": 1600,
+      "durationSec": 13,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Google Gemini",
+          "atSec": 1.2,
+          "zoom": 1.48,
+          "holdSec": 2.6
+        },
+        {
+          "type": "scroll",
+          "direction": "down",
+          "pixels": 280,
+          "atSec": 4.4
+        },
+        {
+          "type": "focus",
+          "text": "fal.ai",
+          "atSec": 5.6,
+          "zoom": 1.48,
+          "holdSec": 2.8
+        }
+      ],
+      "narration": "In Connect AI, paste your own Google Gemini key for ad copy and visual tagging, plus your fal.ai key for image and video rendering — stored encrypted in your workspace database."
+    },
+    {
+      "route": "/setup",
+      "setupStep": "brand",
+      "assertHeading": "What are you advertising?",
+      "settleMs": 1500,
+      "durationSec": 12,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "What are you advertising?",
+          "atSec": 1.0,
+          "zoom": 1.44,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Add a brand",
+          "atSec": 4.4,
+          "zoom": 1.5,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Add a product",
+          "atSec": 7.4,
+          "zoom": 1.5,
+          "holdSec": 2.4
+        }
+      ],
+      "narration": "Next, add your brand and the product or service you are promoting so every generated headline, color accent, and destination URL starts on-brand."
+    },
+    {
+      "route": "/brands",
+      "assertHeading": "Brand Management",
+      "settleMs": 1600,
+      "durationSec": 12,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Brand Management",
+          "atSec": 1.0,
+          "zoom": 1.42,
+          "holdSec": 2.0
+        },
+        {
+          "type": "focus",
+          "text": "Apex Home Solar",
+          "atSec": 4.0,
+          "zoom": 1.5,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "ClearPath Coverage",
+          "atSec": 7.2,
+          "zoom": 1.5,
+          "holdSec": 2.4
+        }
+      ],
+      "narration": "As your team grows, Brand Management keeps every client or vertical organized with its own brand colors, voice guidelines, and linked customer profiles."
+    },
+    {
+      "route": "/ad-remix",
+      "assertHeading": "Ad Remix Engine",
+      "settleMs": 1600,
+      "durationSec": 13,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Ad Remix Engine",
+          "atSec": 1.0,
+          "zoom": 1.42,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Founder Utility Bill Breakdown",
+          "atSec": 4.8,
+          "zoom": 1.5,
+          "holdSec": 3.4
+        }
+      ],
+      "narration": "From there, open the Ad Remix Engine to deconstruct proven winning ads into structural blueprints and reconstruct fresh variations for any brand in seconds."
+    }
+  ]
+}

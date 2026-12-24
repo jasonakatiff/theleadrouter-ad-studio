@@ -1,0 +1,104 @@
+{
+  "id": "welcome-02-first-run-setup-to-first-ad",
+  "series": "onboarding",
+  "format": "landscape",
+  "topic": "setup",
+  "episode": 2,
+  "title": "First-Run Setup: Connect AI Keys, Add Your Brand & Remix Winning Ads",
+  "youtubeTitle": "How to Set Up Ad Studio: Connect Gemini & fal.ai, Add Brands & Build Your First Ad",
+  "youtubeHashtags": [
+    "#AdStudio",
+    "#SelfHosted",
+    "#MetaAds"
+  ],
+  "thumbnailHook": {
+    "badge": "EPISODE 02 · QUICK SETUP",
+    "headline": "Install to First Ad",
+    "highlight": "In 3 Minutes.",
+    "subheadline": "Connect your own AI keys, add your brand, and remix winning blueprints",
+    "previewBeatIndex": 4
+  },
+  "summary": "Walk through Ad Studio's four-step First-Run Setup Wizard right after deploying — connecting your own Google Gemini and fal.ai keys, setting up your brand and product catalog, and remixing winning ad templates.",
+  "whyUseIt": "Ad Studio is self-hosted and bring-your-own-key: connecting Gemini and fal.ai once in the wizard unlocks copy generation, visual metadata tagging, and blueprint remixing across your entire team.",
+  "whereToUseIt": "Opens automatically on your first administrator login at /setup, and remains accessible anytime via Brands, Products, and Ad Remix.",
+  "useCases": [
+    "Complete first-run installation setup right after deploying Ad Studio on Railway or Docker",
+    "Connect encrypted Google Gemini and fal.ai API keys with zero .env file edits",
+    "Set up multi-brand voice guidelines and remix winning ad blueprints into fresh creatives"
+  ],
+  "searchQuestions": [
+    "What happens right after installing theLeadRouter Ad Studio on Railway?",
+    "How do I connect Google Gemini and fal.ai API keys in Ad Studio?",
+    "How do I set up brands, products, and customer profiles for AI ad generation?",
+    "How does the Ad Remix Engine turn winning ads into reusable brand blueprints?"
+  ],
+  "tags": [
+    "self hosted ad generator",
+    "ad studio setup guide",
+    "railway ad studio template",
+    "gemini ad copy generator",
+    "fal ai ad creative",
+    "ad remix engine",
+    "ai ad creative builder",
+    "bring your own key ai marketing",
+    "facebook ad template remix",
+    "brand voice ad generator",
+    "open source ad studio",
+    "theleadrouter ad studio"
+  ],
+  "transcriptExcerpt": "Right after deploying Ad Studio and signing in as owner, the guided First-Run Setup Wizard walks you from a clean install to your first downloadable ad creative in four quick steps. In Connect AI, paste your own Google Gemini key for ad copy and visual tagging, plus your fal.ai key for image and video rendering — stored encrypted in your workspace database. Next, add your brand and the product or service you are promoting so every generated headline, color accent, and destination URL starts on-brand. As your team grows, Brand Management keeps every client or vertical organized with its own brand colors, voice guidelines, and linked customer profiles. From there, open the Ad Remix Engine to deconstruct proven winning ads into structural blueprints and reconstruct fresh variations for any brand in seconds. Install, connect, and let your buyers and AI agents scale side by side. For operators, by operators. We got you.",
+  "durationSec": 65,
+  "chapters": [
+    {
+      "timeSec": 0,
+      "endSec": 14,
+      "label": "First-Run Welcome Step"
+    },
+    {
+      "timeSec": 14,
+      "endSec": 26,
+      "label": "Connect Gemini & fal.ai"
+    },
+    {
+      "timeSec": 26,
+      "endSec": 35,
+      "label": "Add Brand & Product"
+    },
+    {
+      "timeSec": 35,
+      "endSec": 45,
+      "label": "Multi-Brand Catalog"
+    },
+    {
+      "timeSec": 45,
+      "endSec": 65,
+      "label": "Ad Remix Blueprints"
+    }
+  ],
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v1/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v1/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v1/captions.vtt",
+  "localCaptionsPath": "/videos/welcome-02-first-run-setup-to-first-ad.vtt",
+  "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v1/thumb-1280x720.jpg",
+  "r2Version": 1,
+  "youtubeVideoId": null,
+  "youtubeUrl": null,
+  "audiences": [
+    "admin",
+    "editor"
+  ],
+  "docAnchors": [
+    "getting-started",
+    "brands-products-profiles",
+    "creative-building"
+  ],
+  "recordedAt": "2026-12-19T03:27:54.928Z",
+  "narrationHash": "0ade4ca0a4c9195b2180c095450c3782ad332069f04101bb9726f18971f14a59",
+  "storyboardHash": "bd50b8d82c0c40538bc3afb23b4f8d72d1d6319cbff5c7f6a6fa5f1b17fc4afb",
+  "visitedRoutes": [
+    "/setup",
+    "/brands",
+    "/ad-remix"
+  ],
+  "scriptPath": "scripts/videos/storyboards/welcome-02-first-run-setup-to-first-ad.json"
+}

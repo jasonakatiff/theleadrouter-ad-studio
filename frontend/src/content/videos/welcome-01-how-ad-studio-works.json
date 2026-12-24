@@ -1,0 +1,106 @@
+{
+  "id": "welcome-01-how-ad-studio-works",
+  "series": "onboarding",
+  "format": "landscape",
+  "topic": "onboarding",
+  "episode": 1,
+  "title": "Welcome to Ad Studio: How Media Buyers & AI Agents Run Ads Together",
+  "youtubeTitle": "How AI Marketing Agents & Media Buyers Run Ads Together | Ad Studio Walkthrough",
+  "youtubeHashtags": [
+    "#AdStudio",
+    "#AIMarketingAgents",
+    "#MediaBuying"
+  ],
+  "thumbnailHook": {
+    "badge": "EPISODE 01 · START HERE",
+    "headline": "Buyers & Agents.",
+    "highlight": "One Ad Layer.",
+    "subheadline": "Store creative DNA, pull ad results back, and scale side by side",
+    "previewBeatIndex": 3
+  },
+  "summary": "See how Ad Studio acts as the shared creative data and control layer where you, your human media buyers, and your AI marketing agents create ads, launch through a guarded queue, and analyze winning creative elements side by side.",
+  "whyUseIt": "Storing every ad's visual metadata and custom hook tags at launch lets both human buyers and AI agents see which creative elements actually drive lower CPA and higher Hook Rate — without giving agents raw ad-platform credentials.",
+  "whereToUseIt": "Start here from the First-Run Setup Wizard, Workspace Dashboard, or Help & API Docs walkthrough library.",
+  "useCases": [
+    "Onboard media buyers and technical operators to the closed-loop creative workflow in 90 seconds",
+    "Keep human buyers and Claude Code or autonomous marketing agents operating on one shared data layer",
+    "Connect creative tags stored at launch to imported Meta spend, leads, Hook Rate, and Hold Rate"
+  ],
+  "searchQuestions": [
+    "How can human media buyers and AI marketing agents manage Facebook ads together?",
+    "How do you track creative metadata and custom hook tags across Meta ad campaigns?",
+    "How do you let AI agents launch and optimize ads without direct ad account credentials?",
+    "How does closed-loop creative analytics find winning ad hooks and visual styles?"
+  ],
+  "tags": [
+    "ai marketing agents",
+    "agentic media buying",
+    "creative analytics software",
+    "ai ads manager",
+    "facebook ad automation",
+    "meta ads creative testing",
+    "claude code marketing",
+    "agentic marketing platform",
+    "ad creative data layer",
+    "hook rate hold rate reporting",
+    "self hosted ad studio",
+    "theleadrouter ad studio"
+  ],
+  "transcriptExcerpt": "Welcome to Ad Studio — the shared creative data and control layer where you, your human media buyers, and your AI marketing agents run paid social campaigns side by side. Every ad generated in the workspace or uploaded by your team lands in the Creative Library, where visual traits, presenter style, and custom hook tags are frozen onto the creative before launch. Instead of giving scripts raw ad-account access, launches flow through the Posting Queue as paused ads with shared rate limits, safe retries, and a permanent link between each Facebook ad and its creative tags. Background syncs pull spend, website leads, Hook Rate, and Hold Rate back into Ads Manager-style reporting — connecting live results directly to the creative metadata stored at launch. And Creative Analytics closes the loop — ranking winning hooks and visual styles inside comparable ad sets so your media buyers and AI agents can build the next batch from proven elements. Install, connect, and let your buyers and AI agents scale side by side. For operators, by operators. We got you.",
+  "durationSec": 72,
+  "chapters": [
+    {
+      "timeSec": 0,
+      "endSec": 14,
+      "label": "Shared Workspace Overview"
+    },
+    {
+      "timeSec": 14,
+      "endSec": 26,
+      "label": "Creative Library & Metadata"
+    },
+    {
+      "timeSec": 26,
+      "endSec": 39,
+      "label": "Guarded Posting Queue"
+    },
+    {
+      "timeSec": 39,
+      "endSec": 51,
+      "label": "Ads Manager Reporting"
+    },
+    {
+      "timeSec": 51,
+      "endSec": 72,
+      "label": "Winning Creative Patterns"
+    }
+  ],
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v1/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v1/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v1/captions.vtt",
+  "localCaptionsPath": "/videos/welcome-01-how-ad-studio-works.vtt",
+  "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v1/thumb-1280x720.jpg",
+  "r2Version": 1,
+  "youtubeVideoId": null,
+  "youtubeUrl": null,
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "docAnchors": [
+    "getting-started",
+    "creative-analytics"
+  ],
+  "recordedAt": "2026-12-19T03:33:08.252Z",
+  "narrationHash": "bdf49cba87721b692d63ebe87e124dbe3744318a4e2384690c25f884999884e6",
+  "storyboardHash": "1c726fccf943a7a90de86191370c89b6f2c292ecf22c8ecb5e5d22922c127bd6",
+  "visitedRoutes": [
+    "/",
+    "/creative-library",
+    "/posting-queue",
+    "/reporting",
+    "/creative-analytics"
+  ],
+  "scriptPath": "scripts/videos/storyboards/welcome-01-how-ad-studio-works.json"
+}

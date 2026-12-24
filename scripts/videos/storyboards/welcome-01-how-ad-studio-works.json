@@ -1,0 +1,240 @@
+{
+  "id": "welcome-01-how-ad-studio-works",
+  "series": "onboarding",
+  "format": "landscape",
+  "episode": 1,
+  "topic": "onboarding",
+  "title": "Welcome to Ad Studio: How Media Buyers & AI Agents Run Ads Together",
+  "youtubeTitle": "How AI Marketing Agents & Media Buyers Run Ads Together | Ad Studio Walkthrough",
+  "youtubeHashtags": [
+    "#AdStudio",
+    "#AIMarketingAgents",
+    "#MediaBuying"
+  ],
+  "thumbnailHook": {
+    "badge": "EPISODE 01 · START HERE",
+    "headline": "Buyers & Agents.",
+    "highlight": "One Ad Layer.",
+    "subheadline": "Store creative DNA, pull ad results back, and scale side by side",
+    "previewBeatIndex": 3
+  },
+  "intro": {
+    "kicker": "EPISODE 01 · WELCOME WALKTHROUGH",
+    "titleHtml": "Human Buyers &amp; <span class=\"em-grad\">AI Agents</span>",
+    "subtitle": "One creative data and control layer to launch ads, track creative DNA, and scale winning patterns together.",
+    "chips": [
+      "Workspace Dashboard",
+      "Tagged Creative Library",
+      "Guarded Posting Queue",
+      "Closed-Loop Analytics"
+    ]
+  },
+  "summary": "See how Ad Studio acts as the shared creative data and control layer where you, your human media buyers, and your AI marketing agents create ads, launch through a guarded queue, and analyze winning creative elements side by side.",
+  "whyUseIt": "Storing every ad's visual metadata and custom hook tags at launch lets both human buyers and AI agents see which creative elements actually drive lower CPA and higher Hook Rate — without giving agents raw ad-platform credentials.",
+  "whereToUseIt": "Start here from the First-Run Setup Wizard, Workspace Dashboard, or Help & API Docs walkthrough library.",
+  "useCases": [
+    "Onboard media buyers and technical operators to the closed-loop creative workflow in 90 seconds",
+    "Keep human buyers and Claude Code or autonomous marketing agents operating on one shared data layer",
+    "Connect creative tags stored at launch to imported Meta spend, leads, Hook Rate, and Hold Rate"
+  ],
+  "searchQuestions": [
+    "How can human media buyers and AI marketing agents manage Facebook ads together?",
+    "How do you track creative metadata and custom hook tags across Meta ad campaigns?",
+    "How do you let AI agents launch and optimize ads without direct ad account credentials?",
+    "How does closed-loop creative analytics find winning ad hooks and visual styles?"
+  ],
+  "tags": [
+    "ai marketing agents",
+    "agentic media buying",
+    "creative analytics software",
+    "ai ads manager",
+    "facebook ad automation",
+    "meta ads creative testing",
+    "claude code marketing",
+    "agentic marketing platform",
+    "ad creative data layer",
+    "hook rate hold rate reporting",
+    "self hosted ad studio",
+    "theleadrouter ad studio"
+  ],
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "docAnchors": [
+    "getting-started",
+    "creative-analytics"
+  ],
+  "chapters": [
+    {
+      "timeSec": 0,
+      "beatIndex": 0,
+      "label": "Shared Workspace Overview"
+    },
+    {
+      "timeSec": 14,
+      "beatIndex": 1,
+      "label": "Creative Library & Metadata"
+    },
+    {
+      "timeSec": 29,
+      "beatIndex": 2,
+      "label": "Guarded Posting Queue"
+    },
+    {
+      "timeSec": 45,
+      "beatIndex": 3,
+      "label": "Ads Manager Reporting"
+    },
+    {
+      "timeSec": 60,
+      "beatIndex": 4,
+      "label": "Winning Creative Patterns"
+    }
+  ],
+  "beats": [
+    {
+      "route": "/",
+      "assertHeading": "Dashboard",
+      "settleMs": 1600,
+      "durationSec": 13,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Dashboard",
+          "atSec": 1.0,
+          "zoom": 1.42,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Generated ads",
+          "atSec": 4.2,
+          "zoom": 1.5,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "Make the creative",
+          "atSec": 7.6,
+          "zoom": 1.46,
+          "holdSec": 2.6
+        }
+      ],
+      "narration": "Welcome to Ad Studio — the shared creative data and control layer where you, your human media buyers, and your AI marketing agents run paid social campaigns side by side."
+    },
+    {
+      "route": "/creative-library",
+      "assertHeading": "Creative Library",
+      "settleMs": 1600,
+      "durationSec": 14,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Creative Library",
+          "atSec": 1.0,
+          "zoom": 1.42,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Upload external creative",
+          "atSec": 4.4,
+          "zoom": 1.48,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "Apex Home Solar",
+          "atSec": 8.0,
+          "zoom": 1.5,
+          "holdSec": 2.8
+        }
+      ],
+      "narration": "Every ad generated in the workspace or uploaded by your team lands in the Creative Library, where visual traits, presenter style, and custom hook tags are frozen onto the creative before launch."
+    },
+    {
+      "route": "/posting-queue",
+      "assertHeading": "Posting queue",
+      "settleMs": 1600,
+      "durationSec": 15,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Posting worker active",
+          "atSec": 1.0,
+          "zoom": 1.46,
+          "holdSec": 2.2
+        },
+        {
+          "type": "scroll",
+          "direction": "down",
+          "pixels": 1180,
+          "atSec": 4.2
+        },
+        {
+          "type": "focus",
+          "text": "All posting jobs",
+          "atSec": 5.8,
+          "zoom": 1.44,
+          "holdSec": 3.8
+        }
+      ],
+      "narration": "Instead of giving scripts raw ad-account access, launches flow through the Posting Queue as paused ads with shared rate limits, safe retries, and a permanent link between each Facebook ad and its creative tags."
+    },
+    {
+      "route": "/reporting",
+      "assertHeading": "Campaign Reporting",
+      "settleMs": 1700,
+      "durationSec": 14,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "Meta ad performance",
+          "atSec": 1.0,
+          "zoom": 1.42,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Columns: Performance",
+          "atSec": 4.4,
+          "zoom": 1.52,
+          "holdSec": 2.2
+        },
+        {
+          "type": "focus",
+          "text": "Founder UGC",
+          "atSec": 7.6,
+          "zoom": 1.5,
+          "holdSec": 3.0
+        }
+      ],
+      "narration": "Background syncs pull spend, website leads, Hook Rate, and Hold Rate back into Ads Manager-style reporting — connecting live results directly to the creative metadata stored at launch."
+    },
+    {
+      "route": "/creative-analytics",
+      "assertHeading": "Creative analytics",
+      "settleMs": 1800,
+      "durationSec": 14,
+      "actions": [
+        {
+          "type": "focus",
+          "text": "24 eligible creative/group combinations",
+          "atSec": 1.2,
+          "zoom": 1.46,
+          "holdSec": 2.4
+        },
+        {
+          "type": "focus",
+          "text": "Stronger evidence",
+          "atSec": 5.0,
+          "zoom": 1.54,
+          "holdSec": 3.4
+        }
+      ],
+      "narration": "And Creative Analytics closes the loop — ranking winning hooks and visual styles inside comparable ad sets so your media buyers and AI agents can build the next batch from proven elements."
+    }
+  ]
+}

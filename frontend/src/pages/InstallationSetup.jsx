@@ -8,6 +8,8 @@ import { ProviderConnections } from '../components/ProviderConnections';
 import BrandForm from '../components/BrandForm';
 import ProductForm from '../components/ProductForm';
 import { FirstInstallationAd } from '../components/FirstInstallationAd';
+import { QuickStartVideoStrip } from '../components/videos/QuickStartVideoStrip';
+import { WELCOME_VIDEOS } from '../content/videos';
 
 const STEPS = [{ id: 'welcome', label: 'Welcome' }, { id: 'providers', label: 'Connect AI' },
     { id: 'brand', label: 'Your product' }, { id: 'create', label: 'First ad' }];
@@ -55,6 +57,9 @@ export function InstallationSetup() {
                 <div><strong className="block mb-1">1. Connect AI</strong><p className="text-secondary">Gemini for words. fal.ai for images. Keep your keys ready.</p></div>
                 <div><strong className="block mb-1">2. Add your product</strong><p className="text-secondary">A name, description, and optional photo give your ad a starting point.</p></div>
                 <div><strong className="block mb-1">3. Make one ad</strong><p className="text-secondary">Generate, save, and download. Connect advertising accounts when you need them.</p></div>
+            </div>
+            <div className="pt-4 border-t border-line">
+                <QuickStartVideoStrip videos={WELCOME_VIDEOS} heading="Quick-start video walkthroughs" />
             </div>
         </section>}
         {step === 'providers' && <ProviderConnections includeOptional={false} />}

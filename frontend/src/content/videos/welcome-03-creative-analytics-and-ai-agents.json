@@ -1,0 +1,107 @@
+{
+  "id": "welcome-03-creative-analytics-and-ai-agents",
+  "series": "onboarding",
+  "format": "landscape",
+  "topic": "agents",
+  "episode": 3,
+  "title": "Closed-Loop Creative Analytics & Guarded AI Agent Controls",
+  "youtubeTitle": "How to Connect Claude Code & AI Agents to Meta Ads Safely | Ad Studio Guardrails",
+  "youtubeHashtags": [
+    "#AdStudio",
+    "#AIMarketingAgents",
+    "#ClaudeCode"
+  ],
+  "thumbnailHook": {
+    "badge": "EPISODE 03 · AI AGENTS",
+    "headline": "AI Media Agents",
+    "highlight": "With Guardrails.",
+    "subheadline": "Closed-loop creative pattern testing, scoped API keys, and 50% budget caps",
+    "previewBeatIndex": 3
+  },
+  "summary": "Learn how Ad Studio lets autonomous AI agents and human media buyers optimize campaigns safely — combining saved funnel reporting views, statistically verified creative pattern discovery, workspace account grants, scoped API keys, and downloadable Claude Code docs.",
+  "whyUseIt": "Instead of letting AI agents hit raw Meta or Google APIs unchecked, Ad Studio enforces paused-first launches, a 50% per-call budget change guardrail, idempotency keys, and a complete human-and-agent mutation audit trail.",
+  "whereToUseIt": "Use Reporting and Creative Analytics for closed-loop optimization, then configure agent access under Connections, API Keys, and Help & API Docs.",
+  "useCases": [
+    "Connect Claude Code or custom AI marketing agents via scoped read-only or read-and-write API keys",
+    "Discover which custom hook tags and visual styles win inside comparable ad sets using Benjamini-Hochberg FDR testing",
+    "Download the self-contained Markdown + OpenAPI + Claude Code documentation ZIP for instant agent onboarding"
+  ],
+  "searchQuestions": [
+    "How do I connect Claude Code or AI agents to manage Meta ads safely?",
+    "What guardrails prevent an AI media buying agent from overspending an ad budget?",
+    "How does Ad Studio test which creative hooks and visual traits win inside ad sets?",
+    "How do I export the Ad Studio OpenAPI spec and Claude Code guide for my agent?"
+  ],
+  "tags": [
+    "claude code media buying",
+    "ai marketing agents guardrails",
+    "autonomous media buying",
+    "meta ads api agent",
+    "creative pattern analytics",
+    "agentic marketing automation",
+    "ai ad budget guardrails",
+    "hook rate hold rate analytics",
+    "scoped api keys ai agents",
+    "openapi marketing automation",
+    "human and ai media buyers",
+    "theleadrouter ad studio"
+  ],
+  "transcriptExcerpt": "To run agentic media buying safely, human buyers and AI agents share one reporting layer — complete with preset and saved column views for spend, cost per lead, Hook Rate, and Hold Rate. In Creative Analytics, Ad Studio compares tagged traits inside each ad set and highlights statistically supported winners — like our three-second utility bill stat hook paired with Founder UGC. Under Connections, workspace admins control which ad accounts each buyer or integration can see and refresh, serving cached snapshots locally so agents never hammer external ad APIs. In API Keys, issue scoped read-only or read-and-write tokens for Claude Code and autonomous agents. Every agent mutation enforces paused-first launches, fifty-percent budget change caps, and an audit trail. Finally, download the one-click Documentation Pack in Help and API Docs to drop the live OpenAPI spec and Claude Code operator guide straight into your agent project. Install, connect, and let your buyers and AI agents scale side by side. For operators, by operators. We got you.",
+  "durationSec": 74,
+  "chapters": [
+    {
+      "timeSec": 0,
+      "endSec": 16,
+      "label": "Saved Funnel Views"
+    },
+    {
+      "timeSec": 16,
+      "endSec": 28,
+      "label": "Verified Winning Traits"
+    },
+    {
+      "timeSec": 28,
+      "endSec": 40,
+      "label": "Workspace Account Grants"
+    },
+    {
+      "timeSec": 40,
+      "endSec": 54,
+      "label": "Scoped Agent API Keys"
+    },
+    {
+      "timeSec": 54,
+      "endSec": 74,
+      "label": "Claude Code Docs Pack"
+    }
+  ],
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v1/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v1/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v1/captions.vtt",
+  "localCaptionsPath": "/videos/welcome-03-creative-analytics-and-ai-agents.vtt",
+  "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v1/thumb-1280x720.jpg",
+  "r2Version": 1,
+  "youtubeVideoId": null,
+  "youtubeUrl": null,
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "docAnchors": [
+    "claude-code",
+    "api-keys",
+    "creative-analytics"
+  ],
+  "recordedAt": "2026-12-19T03:30:28.227Z",
+  "narrationHash": "cd047698f734ba6f433e4b7e11fd868e6b0737e35bf722f7df52d6f93759077f",
+  "storyboardHash": "d14fe8fd9fa7430485bd21907026388a5f5ef821a0c38224a4d0d91498434a3d",
+  "visitedRoutes": [
+    "/reporting",
+    "/creative-analytics",
+    "/connections",
+    "/settings/api-keys",
+    "/help"
+  ],
+  "scriptPath": "scripts/videos/storyboards/welcome-03-creative-analytics-and-ai-agents.json"
+}
