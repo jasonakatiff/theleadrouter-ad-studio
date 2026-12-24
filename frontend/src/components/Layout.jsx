@@ -211,7 +211,7 @@ export default function Layout() {
                 )}
                 {!collapsed && <span className="truncate">{item.label}</span>}
                 {!collapsed && item.badge && (
-                    <span className="ml-auto inline-flex items-center rounded-full bg-success-soft border border-success-line px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-success leading-none">
+                    <span className="ml-auto inline-flex items-center rounded-full bg-brand-soft border border-brand-line px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-ink leading-none">
                         {item.badge}
                     </span>
                 )}

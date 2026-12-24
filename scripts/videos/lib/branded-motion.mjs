@@ -17,9 +17,7 @@ let cachedBrandAssets = null
 export function loadBrandAssetsBase64() {
   if (cachedBrandAssets) return cachedBrandAssets
   cachedBrandAssets = {
-    serifB64: readFileSync(join(ASSETS_DIR, 'DMSerifDisplay-Regular.ttf')).toString('base64'),
     sansB64: readFileSync(join(ASSETS_DIR, 'DMSans-Variable.ttf')).toString('base64'),
-    tileB64: readFileSync(join(ASSETS_DIR, 'lr-tile.png')).toString('base64'),
   }
   return cachedBrandAssets
 }
@@ -224,13 +222,8 @@ export function buildCuePingWav(outWav, durationSec, cueTimesSec = []) {
 }
 
 export function sharedBrandCss({ width = 1920, height = 1080 } = {}) {
-  const { serifB64, sansB64 } = loadBrandAssetsBase64()
+  const { sansB64 } = loadBrandAssetsBase64()
   return `
-@font-face {
-  font-family: "DM Serif Display";
-  src: url("data:font/ttf;base64,${serifB64}") format("truetype");
-  font-weight: 400; font-style: normal;
-}
 @font-face {
   font-family: "DM Sans";
   src: url("data:font/ttf;base64,${sansB64}") format("truetype");
@@ -239,38 +232,40 @@ export function sharedBrandCss({ width = 1920, height = 1080 } = {}) {
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden;
-  background: #09090b; color: #ffffff;
-  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #171a20; color: #e8ecf3;
+  font-family: "DM Sans", Inter, -apple-system, BlinkMacSystemFont, sans-serif;
   font-synthesis: none; -webkit-font-smoothing: antialiased;
 }
-.canvas { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background: #09090b; }
+.canvas { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background: #171a20; }
 .dots {
   position: absolute; inset: 0;
-  background-image: radial-gradient(rgba(255,255,255,0.06) 1.5px, transparent 1.5px);
+  background-image: radial-gradient(rgba(232,236,243,0.065) 1.5px, transparent 1.5px);
   background-size: 36px 36px;
 }
 .glow {
   position: absolute; border-radius: 50%;
-  background: radial-gradient(circle, rgba(16,185,129,0.22) 0%, rgba(5,150,105,0.11) 45%, transparent 72%);
+  background: radial-gradient(circle, rgba(41,90,212,0.28) 0%, rgba(48,103,239,0.14) 45%, transparent 72%);
   filter: blur(88px);
 }
-.bottom-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; background: linear-gradient(90deg, #059669, #10b981, #34d399); }
+.bottom-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; background: linear-gradient(90deg, #295ad4, #3067ef, #9ab7ff); }
 .scene-header {
   position: absolute; top: 44px; left: 72px; right: 72px;
   display: flex; align-items: center; justify-content: space-between; z-index: 5;
 }
-.brand-mini { display: flex; align-items: center; gap: 12px; }
-.brand-mini img { width: 38px; height: 38px; border-radius: 10px; box-shadow: 0 4px 16px rgba(16,185,129,0.28); }
-.brand-mini span { font-size: 23px; font-weight: 800; letter-spacing: -0.02em; }
-.brand-mini .g { color: #34d399; }
-.brand-mini .sub-pill {
-  margin-left: 6px; padding: 4px 12px; border-radius: 999px;
-  background: rgba(16,185,129,0.14); border: 1px solid rgba(52,211,153,0.38);
-  color: #6ee7b7; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+.brand-mini { display: flex; align-items: center; gap: 14px; }
+.studio-tile {
+  display: grid; place-items: center;
+  width: 40px; height: 40px; border-radius: 10px;
+  background: #e8ecf3; color: #171a20;
+  font-family: Georgia, serif; font-weight: 700; font-size: 24px; line-height: 1;
+  box-shadow: 0 6px 20px rgba(41,90,212,0.28);
 }
-.serif { font-family: "DM Serif Display", Georgia, serif; font-weight: 400; }
+.brand-stack { display: flex; flex-direction: column; text-align: left; }
+.brand-primary { font-size: 24px; font-weight: 800; letter-spacing: -0.025em; color: #e8ecf3; line-height: 1.1; }
+.brand-sub { font-size: 13px; font-weight: 600; color: #9ab7ff; letter-spacing: 0.02em; margin-top: 2px; }
+.serif { font-family: "DM Sans", Inter, -apple-system, BlinkMacSystemFont, sans-serif; font-weight: 800; }
 .em-grad {
-  background: linear-gradient(110deg, #34d399 0%, #10b981 45%, #6ee7b7 100%);
+  background: linear-gradient(110deg, #9ab7ff 0%, #60a5fa 48%, #c7d9ff 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 @keyframes popUp { 0% { opacity: 0; transform: translateY(24px) scale(0.96); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
@@ -315,7 +310,7 @@ export function renderAnimatedSceneMp4({
     })
     execFileSync(
       'agent-browser',
-      ['--session', sess, 'open', 'data:text/html,<body style="margin:0;background:%2309090b"></body>'],
+      ['--session', sess, 'open', 'data:text/html,<body style="margin:0;background:%23171a20"></body>'],
       { stdio: 'ignore' },
     )
     execFileSync('agent-browser', ['--session', sess, 'wait', '120'], { stdio: 'ignore' })
@@ -409,7 +404,6 @@ export function renderAnimatedSceneMp4({
 
 export function renderBrandedIntroMp4({ kicker, titleHtml, subtitle, chips = [], outDir, name = 'intro-final' }) {
   mkdirSync(outDir, { recursive: true })
-  const { tileB64 } = loadBrandAssetsBase64()
   const chipsHtml = chips
     .slice(0, 4)
     .map(
@@ -423,23 +417,23 @@ ${sharedBrandCss()}
 .center { position: relative; z-index: 2; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 80px; }
 .kicker {
   display: inline-flex; align-items: center; gap: 12px; padding: 12px 28px; border-radius: 999px;
-  background: rgba(16,185,129,0.12); border: 2px solid rgba(52,211,153,0.45);
-  color: #34d399; font-size: 21px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+  background: rgba(41,90,212,0.18); border: 2px solid rgba(154,183,255,0.45);
+  color: #9ab7ff; font-size: 20px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
   margin-bottom: 32px; animation: popUp 520ms cubic-bezier(0.16,1,0.3,1) 180ms both;
 }
-.kicker .dot { width: 10px; height: 10px; border-radius: 999px; background: #10b981; box-shadow: 0 0 12px #10b981; }
-h1 { margin: 0; font-size: 96px; line-height: 1.06; letter-spacing: -0.015em; animation: popUp 620ms cubic-bezier(0.16,1,0.3,1) 320ms both; max-width: 1580px; }
-.sub { margin: 26px 0 0; font-size: 28px; color: #a1a1aa; max-width: 1380px; line-height: 1.35; animation: popUp 560ms cubic-bezier(0.16,1,0.3,1) 520ms both; }
+.kicker .dot { width: 10px; height: 10px; border-radius: 999px; background: #3067ef; box-shadow: 0 0 12px #3067ef; }
+h1 { margin: 0; font-size: 92px; line-height: 1.05; letter-spacing: -0.03em; color: #e8ecf3; animation: popUp 620ms cubic-bezier(0.16,1,0.3,1) 320ms both; max-width: 1580px; }
+.sub { margin: 26px 0 0; font-size: 28px; color: #acb6c5; max-width: 1380px; line-height: 1.38; animation: popUp 560ms cubic-bezier(0.16,1,0.3,1) 520ms both; }
 .chips { margin-top: 42px; display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
-.chip { padding: 12px 20px; border-radius: 14px; background: #18181b; border: 1px solid rgba(52,211,153,0.24); color: #e4e4e7; font-size: 19px; font-weight: 500; }
-.chip strong { color: #34d399; margin-right: 8px; }
+.chip { padding: 12px 20px; border-radius: 12px; background: #1e222a; border: 1px solid #363d48; color: #e8ecf3; font-size: 19px; font-weight: 500; }
+.chip strong { color: #9ab7ff; margin-right: 8px; }
 </style></head><body>
 <div class="canvas">
   <div class="dots"></div>
   <div class="glow glow-main"></div>
   <div class="scene-header">
-    <div class="brand-mini"><img src="data:image/png;base64,${tileB64}" alt=""><span>theLead<span class="g">Router</span></span><span class="sub-pill">Ad Studio</span></div>
-    <div style="font-size:21px;font-weight:600;color:#34d399">theleadrouter.com</div>
+    <div class="brand-mini"><span class="studio-tile">lr.</span><span class="brand-stack"><span class="brand-primary">Ad Studio</span><span class="brand-sub">Open-Source AI Ad Workspace</span></span></div>
+    <div style="font-size:19px;font-weight:600;color:#9ab7ff">Ad Studio</div>
   </div>
   <div class="center">
     <div class="kicker"><span class="dot"></span>${escapeHtml(kicker)}</div>
@@ -502,7 +496,6 @@ export async function renderBrandedOutroMp4({
   outroText = DEFAULT_OUTRO_TEXT,
 }) {
   mkdirSync(outDir, { recursive: true })
-  const { tileB64 } = loadBrandAssetsBase64()
   const outroMp3 = sharedOutroMp3 || join(outDir, 'outro-voice.mp3')
   if (!existsSync(outroMp3)) {
     mkdirSync(dirname(outroMp3), { recursive: true })
@@ -525,32 +518,35 @@ ${sharedBrandCss()}
 .glow-main { top: 90px; left: 330px; width: 1260px; height: 920px; }
 .center { position: relative; z-index: 2; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .logo { display: flex; align-items: center; gap: 20px; margin-bottom: 34px; animation: popUp 540ms ease-out 140ms both; }
-.logo img { width: 76px; height: 76px; border-radius: 18px; box-shadow: 0 12px 36px rgba(16,185,129,0.34); }
-.logo span { font-size: 50px; font-weight: 800; letter-spacing: -0.025em; }
-.logo .g { color: #34d399; }
-.logo .sub-pill {
-  padding: 7px 18px; border-radius: 999px;
-  background: rgba(16,185,129,0.16); border: 1.5px solid rgba(52,211,153,0.45);
-  color: #6ee7b7; font-size: 20px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+.logo-tile {
+  display: grid; place-items: center; width: 72px; height: 72px; border-radius: 16px;
+  background: #e8ecf3; color: #171a20; font-family: Georgia, serif; font-weight: 700; font-size: 44px; line-height: 1;
+  box-shadow: 0 12px 36px rgba(41,90,212,0.34);
 }
-.hl { margin: 0; font-size: 92px; line-height: 1.06; animation: popUp 600ms ease-out 300ms both; }
+.logo-name { font-size: 52px; font-weight: 800; letter-spacing: -0.03em; color: #e8ecf3; }
+.logo-pill {
+  padding: 7px 18px; border-radius: 999px;
+  background: rgba(41,90,212,0.2); border: 1.5px solid rgba(154,183,255,0.45);
+  color: #9ab7ff; font-size: 18px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.hl { margin: 0; font-size: 88px; line-height: 1.06; letter-spacing: -0.03em; color: #e8ecf3; animation: popUp 600ms ease-out 300ms both; }
 .cta {
-  margin-top: 40px; padding: 20px 48px; border-radius: 18px;
-  background: linear-gradient(90deg, #059669, #10b981); color: #ffffff;
-  font-size: 27px; font-weight: 700; box-shadow: 0 14px 40px rgba(16,185,129,0.34);
+  margin-top: 40px; padding: 20px 48px; border-radius: 14px;
+  background: linear-gradient(90deg, #295ad4, #3067ef); color: #ffffff;
+  font-size: 27px; font-weight: 700; box-shadow: 0 14px 40px rgba(41,90,212,0.38);
   animation: popUp 560ms ease-out 580ms both;
 }
-.closing { margin-top: 34px; font-size: 32px; color: #e4e4e7; animation: popUp 520ms ease-out 780ms both; }
-.closing .g { color: #34d399; margin-left: 10px; }
+.closing { margin-top: 34px; font-size: 30px; font-weight: 600; color: #c0c9da; animation: popUp 520ms ease-out 780ms both; }
+.closing .g { color: #9ab7ff; margin-left: 10px; }
 </style></head><body>
 <div class="canvas">
   <div class="dots"></div>
   <div class="glow glow-main"></div>
   <div class="center">
-    <div class="logo"><img src="data:image/png;base64,${tileB64}" alt=""><span>theLead<span class="g">Router</span></span><span class="sub-pill">Ad Studio</span></div>
+    <div class="logo"><span class="logo-tile">lr.</span><span class="logo-name">Ad Studio</span><span class="logo-pill">Open Source</span></div>
     <p class="hl serif">Install. Connect.<br><span class="em-grad">Scale side by side.</span></p>
     <div class="cta">github.com/jasonakatiff/theleadrouter-ad-studio</div>
-    <p class="closing serif">For operators, by operators.<span class="g">We got you.</span></p>
+    <p class="closing">For operators, by operators.<span class="g">We got you.</span></p>
   </div>
   <div class="bottom-bar"></div>
 </div></body></html>`
@@ -617,7 +613,6 @@ export function buildYouTubeThumbnailHtml({
   previewImagePath = null,
   chips = [],
 } = {}) {
-  const { tileB64 } = loadBrandAssetsBase64()
   const previewB64 =
     previewImagePath && existsSync(previewImagePath) ? readFileSync(previewImagePath).toString('base64') : null
   const previewMime = previewImagePath?.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg'
@@ -626,7 +621,7 @@ export function buildYouTubeThumbnailHtml({
 
   const rightVisual = hasPreview
     ? `<div class="preview-frame">
-        <div class="preview-bar"><span class="d r"></span><span class="d y"></span><span class="d g"></span><span class="url">theLeadRouter Ad Studio</span></div>
+        <div class="preview-bar"><span class="d"></span><span class="d"></span><span class="d b"></span><span class="url">Ad Studio</span></div>
         <img src="data:${previewMime};base64,${previewB64}" alt="Product screen" />
       </div>`
     : `<div class="metric-stack">
@@ -651,65 +646,60 @@ ${sharedBrandCss({ width: 1280, height: 720 })}
 }
 .left { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; height: 100%; }
 .top-row { display: flex; align-items: center; gap: 14px; }
-.brand-lock { display: flex; align-items: center; gap: 11px; }
-.brand-lock img { width: 42px; height: 42px; border-radius: 10px; box-shadow: 0 6px 20px rgba(16,185,129,0.32); }
-.brand-lock span { font-size: 25px; font-weight: 800; letter-spacing: -0.025em; }
-.brand-lock .g { color: #34d399; }
-.brand-lock .sub-pill {
-  padding: 4px 11px; border-radius: 999px;
-  background: rgba(16,185,129,0.16); border: 1px solid rgba(52,211,153,0.45);
-  color: #6ee7b7; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-}
+.brand-lock { display: flex; align-items: center; gap: 12px; }
+.brand-lock .studio-tile { width: 42px; height: 42px; font-size: 26px; }
+.brand-lock .brand-primary { font-size: 26px; }
+.brand-lock .brand-sub { font-size: 13px; color: #9ab7ff; }
 .pill {
   display: inline-flex; align-items: center; gap: 9px; padding: 10px 20px; border-radius: 999px;
-  background: rgba(16,185,129,0.16); border: 2px solid rgba(52,211,153,0.55);
-  color: #34d399; font-size: 16px; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase;
+  background: rgba(41,90,212,0.2); border: 2px solid rgba(154,183,255,0.52);
+  color: #9ab7ff; font-size: 15px; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase;
 }
-.pill .dot { width: 9px; height: 9px; border-radius: 999px; background: #10b981; box-shadow: 0 0 12px #10b981; }
+.pill .dot { width: 9px; height: 9px; border-radius: 999px; background: #3067ef; box-shadow: 0 0 12px #3067ef; }
 .copy { margin: auto 0; padding: 16px 0; }
 h1 {
-  margin: 0; font-size: 76px; line-height: 1.03; letter-spacing: -0.018em; color: #ffffff;
+  margin: 0; font-size: 72px; line-height: 1.03; letter-spacing: -0.032em; color: #e8ecf3;
   text-shadow: 0 8px 30px rgba(0,0,0,0.45);
 }
 .hl-accent { display: block; margin-top: 6px; }
 .sub {
-  margin: 20px 0 0; font-size: 25px; line-height: 1.32; color: #d4d4d8; font-weight: 500;
+  margin: 20px 0 0; font-size: 24px; line-height: 1.34; color: #c0c9da; font-weight: 500;
   max-width: 600px;
 }
 .footer-tag {
-  display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700;
-  color: #a1a1aa; letter-spacing: 0.01em;
+  display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700;
+  color: #acb6c5; letter-spacing: 0.01em;
 }
-.footer-tag .em { color: #34d399; }
+.footer-tag .em { color: #9ab7ff; }
 .right { display: flex; align-items: center; justify-content: center; height: 100%; padding-bottom: 34px; }
 .preview-frame {
-  width: 100%; border-radius: 20px; overflow: hidden;
-  background: #18181b; border: 2px solid rgba(52,211,153,0.45);
-  box-shadow: 0 28px 70px rgba(0,0,0,0.65), 0 0 44px rgba(16,185,129,0.18);
+  width: 100%; border-radius: 18px; overflow: hidden;
+  background: #1e222a; border: 2px solid rgba(154,183,255,0.42);
+  box-shadow: 0 28px 70px rgba(0,0,0,0.65), 0 0 44px rgba(41,90,212,0.22);
   transform: perspective(1200px) rotateY(-5deg) rotateX(1.5deg);
 }
 .preview-bar {
-  height: 34px; padding: 0 14px; background: #111114; border-bottom: 1px solid rgba(255,255,255,0.08);
+  height: 34px; padding: 0 14px; background: #171a20; border-bottom: 1px solid #363d48;
   display: flex; align-items: center; gap: 7px;
 }
-.preview-bar .d { width: 10px; height: 10px; border-radius: 50%; background: #3f3f46; }
-.preview-bar .d.g { background: #10b981; }
-.preview-bar .url { margin-left: 8px; font-size: 13px; color: #a1a1aa; font-weight: 600; }
+.preview-bar .d { width: 10px; height: 10px; border-radius: 50%; background: #4d5a6f; }
+.preview-bar .d.b { background: #3067ef; }
+.preview-bar .url { margin-left: 8px; font-size: 13px; color: #acb6c5; font-weight: 600; }
 .preview-frame img { display: block; width: 100%; height: 340px; object-fit: cover; object-position: top left; }
 .metric-stack { width: 100%; display: flex; flex-direction: column; gap: 18px; }
 .metric-card {
-  display: flex; align-items: center; gap: 18px; padding: 22px 24px; border-radius: 18px;
-  background: linear-gradient(135deg, rgba(24,24,27,0.96), rgba(16,185,129,0.1));
-  border: 1.5px solid rgba(52,211,153,0.38);
+  display: flex; align-items: center; gap: 18px; padding: 22px 24px; border-radius: 16px;
+  background: linear-gradient(135deg, rgba(30,34,42,0.96), rgba(41,90,212,0.16));
+  border: 1.5px solid rgba(154,183,255,0.36);
   box-shadow: 0 18px 40px rgba(0,0,0,0.45);
 }
 .metric-idx {
   width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(16,185,129,0.18); border: 1.5px solid rgba(52,211,153,0.5);
-  color: #34d399; font-size: 20px; font-weight: 800;
+  background: rgba(41,90,212,0.24); border: 1.5px solid rgba(154,183,255,0.5);
+  color: #9ab7ff; font-size: 20px; font-weight: 800;
 }
-.metric-label { font-size: 25px; font-weight: 700; color: #f4f4f5; line-height: 1.2; }
+.metric-label { font-size: 25px; font-weight: 700; color: #e8ecf3; line-height: 1.2; }
 </style></head><body>
 <div class="canvas">
   <div class="dots"></div>
@@ -718,14 +708,14 @@ h1 {
   <div class="wrap">
     <div class="left">
       <div class="top-row">
-        <div class="brand-lock"><img src="data:image/png;base64,${tileB64}" alt="LR" /><span>theLead<span class="g">Router</span></span><span class="sub-pill">Ad Studio</span></div>
+        <div class="brand-lock"><span class="studio-tile">lr.</span><span class="brand-stack"><span class="brand-primary">Ad Studio</span><span class="brand-sub">Open-Source AI Ad Workspace</span></span></div>
       </div>
       <div class="copy">
         <div class="pill" style="margin-bottom:20px"><span class="dot"></span>${escapeHtml(badge)}</div>
         <h1 class="serif">${escapeHtml(headline)}${highlight ? `<span class="hl-accent em-grad">${escapeHtml(highlight)}</span>` : ''}</h1>
         ${subheadline ? `<p class="sub">${escapeHtml(subheadline)}</p>` : ''}
       </div>
-      <div class="footer-tag"><span class="em">theleadrouter.com</span> · Operators Guide</div>
+      <div class="footer-tag"><span class="em">Ad Studio</span> · ${/RELEASE/i.test(badge) ? 'Feature Release' : 'Operators Guide'}</div>
     </div>
     <div class="right">${rightVisual}</div>
   </div>

@@ -35,8 +35,8 @@ export const SCREEN_STUDIO_RIPPLE_INIT_JS = `(() => {
       width: 34px;
       height: 34px;
       border-radius: 9999px;
-      border: 2.5px solid rgba(52, 211, 153, 0.95);
-      background: rgba(16, 185, 129, 0.22);
+      border: 2.5px solid rgba(154, 183, 255, 0.95);
+      background: rgba(41, 90, 212, 0.28);
       box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75);
       pointer-events: none;
       z-index: 2147483647;
@@ -385,30 +385,30 @@ export function generateScreenStudioBackdropPng({
       const nx = x / (width - 1)
       const diag = nx * 0.65 + ny * 0.35
 
-      let r = 9 + diag * 4
-      let g = 9 + diag * 6
-      let b = 11 + diag * 5
+      let r = 21 + diag * 5
+      let g = 24 + diag * 6
+      let b = 31 + diag * 9
 
       const d1 = Math.hypot((nx - 0.14) * 1.45, ny - 0.12)
       const glow1 = Math.max(0, 1 - d1 * 1.35) ** 2
-      r += glow1 * 8
-      g += glow1 * 64
-      b += glow1 * 46
+      r += glow1 * 22
+      g += glow1 * 48
+      b += glow1 * 116
 
       const d2 = Math.hypot((nx - 0.86) * 1.35, ny - 0.86)
       const glow2 = Math.max(0, 1 - d2 * 1.35) ** 2
-      r += glow2 * 10
-      g += glow2 * 86
-      b += glow2 * 60
+      r += glow2 * 28
+      g += glow2 * 60
+      b += glow2 * 144
 
       const gx = (x % 36) - 18
       const gy = (y % 36) - 18
       const dotDist = Math.hypot(gx, gy)
       if (dotDist < 1.8) {
-        const dotAlpha = clamp(1 - dotDist / 1.8, 0, 1) * 0.075
-        r += dotAlpha * (255 - r)
-        g += dotAlpha * (255 - g)
-        b += dotAlpha * (255 - b)
+        const dotAlpha = clamp(1 - dotDist / 1.8, 0, 1) * 0.07
+        r += dotAlpha * (232 - r)
+        g += dotAlpha * (236 - g)
+        b += dotAlpha * (243 - b)
       }
 
       const sd = roundedRectSdf(x, y, winCx, shadowCy, halfW + 4, halfH + 4, radius + 4)
@@ -423,15 +423,15 @@ export function generateScreenStudioBackdropPng({
       const wd = roundedRectSdf(x, y, winCx, winCy, halfW, halfH, radius)
       if (wd > -0.5 && wd < 1.8) {
         const rim = 1 - Math.abs(wd - 0.6) / 1.2
-        r += rim * 18
+        r += rim * 42
         g += rim * 76
-        b += rim * 54
+        b += rim * 155
       }
 
       if (height >= 400 && y >= height - 6) {
-        r = 16
-        g = 185
-        b = 129
+        r = 41
+        g = 90
+        b = 212
       }
 
       const idx = (y * width + x) * 3

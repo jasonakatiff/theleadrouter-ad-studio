@@ -1,6 +1,6 @@
 ---
 name: release-video
-description: Create, record, visually verify, and publish branded theLeadRouter Ad Studio walkthrough and feature-release videos using Mike Mills (ElevenLabs v4), Screen Studio auto-zoom, animated Emerald motion frames, 1280x720 thumbnails, R2 hosting, and the in-app floating What's New popup + release notes timeline.
+description: Create, record, visually verify, and publish branded Ad Studio walkthrough and feature-release videos using Mike Mills (ElevenLabs v4), Screen Studio auto-zoom, animated Ad Studio Cobalt Blue motion frames, 1280x720 thumbnails, R2 hosting, and the in-app floating What's New popup + release notes timeline.
 ---
 
 # Ad Studio Feature Release Video & Popup Workflow
@@ -16,7 +16,7 @@ Use this skill whenever shipping a new feature release (to record its short rele
 | **R2 Media Hosting** | `https://videos.theleadrouter.com/ad-studio/<video-id>/v<n>/` (`R2 - LR Video` in 1Password: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL`). |
 | **Self-Hosted Player CORS Rule** | Never put `crossOrigin="anonymous"` on `<video>` in Ad Studio (self-hosted domains vary). Always commit WebVTT captions to `frontend/public/videos/<video-id>.vtt` (`localCaptionsPath: "/videos/<video-id>.vtt"`) so `<track>` loads same-origin everywhere while R2 hosts `video.mp4`, `poster.jpg`, `thumb-1280x720.jpg`, and `captions.vtt`. |
 | **Pronunciation Guard** | Always pass spoken narration through `normalizeTtsPronunciation()` (`route`/`routes` → `rout`/`routs`, `DID`/`DIDs` → `D-I-D`/`D-I-Ds`, `Akatiff` → `Ack-a-tiff` in spoken TTS only; keep captions and storyboards spelled normally). |
-| **Motion & Backdrop Palette** | Unified Emerald (`#34d399` / `#10b981` / `#059669`) on `#09090b` dark zinc + 36px dot grid + `DM Serif Display` (400) + `DM Sans` + `scripts/videos/assets/lr-tile.png` (`theLeadRouter` + `Ad Studio` pill). **NEVER** use `#22c55e` or `#16a34a`. Record Ad Studio UI in dark theme (`breadwinner:appearance = "dark"`). |
+| **Motion & Backdrop Palette** | **Ad Studio Cobalt Blue & Slate** (`#295AD4` / `#3067EF` / `#9AB7FF` on `#171A20` slate + `#1E222A` panel + `#363D48` border + 36px dot grid + `DM Sans` bold + crisp light `lr.` Ad Studio lockup). **NEVER** use Lead Router's Emerald green (`#34d399` / `#10b981` / `#059669`) or `DM Serif Display` in Ad Studio videos. Record Ad Studio UI in dark theme (`breadwinner:appearance = "dark"`). |
 | **Thumbnails (16:9)** | Auto-generated high-contrast 1280×720 branded thumbnails via `scripts/videos/generate-thumbnails.mjs` or `record-walkthrough.mjs` (left-weighted 2-line hook, episode/release badge, right-side framed UI screenshot, bottom-right safe zone). |
 | **Public Hygiene Gate** | All storyboards, release entries, seeders, captions, and catalog entries must pass `python3 scripts/check_public_hygiene.py` (`findings: []`), `node scripts/videos/create-release.mjs --validate-all`, and `CUSTOMER_COPY_DENYLIST` (zero personal home paths, zero internal emails, zero hosted deployment domains). |
 | **Mandatory Watch-QC + Content-Reality Gate** | Always **pre-verify every live UI route via `agent-browser` screenshots BEFORE recording**, use a real isolated localhost `test_delivery_*` PostgreSQL database seeded via `scripts/videos/seed_demo_workspace.py` (never frontend API stubs), and visually inspect `video.mp4`, `contact-sheet.jpg`, and `thumb-1280x720.jpg`. Zero empty/all-zero tables, zero disabled narrated controls, zero connection error banners. |
@@ -57,7 +57,7 @@ Every beat must specify:
 ## Step 3: Pre-Verify Live Screens & Record with Mike Mills (`eleven_v4`)
 
 1. Open every storyboard route in `agent-browser` at `1280x800 @ 2x` in dark mode and inspect screenshots before running ElevenLabs synthesis.
-2. Record and compose with branded Emerald intro + Screen Studio walkthrough + branded Emerald outro:
+2. Record and compose with branded Ad Studio Cobalt Blue intro + Screen Studio walkthrough + branded Ad Studio outro:
 
 ```bash
 node scripts/videos/record-walkthrough.mjs \

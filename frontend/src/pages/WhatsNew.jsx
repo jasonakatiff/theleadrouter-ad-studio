@@ -10,8 +10,8 @@ import {
 import { useWhatsNewUnread } from '../features/whats-new/useWhatsNewUnread';
 
 const CATEGORY_STYLES = {
-    new: 'bg-success-soft text-success border-success-line',
-    improved: 'bg-brand-soft text-brand-ink border-brand-line',
+    new: 'bg-brand-soft text-brand-ink border-brand-line',
+    improved: 'bg-info-soft text-info border-info-line',
     fixed: 'bg-warning-soft text-warning border-warning-line',
 };
 

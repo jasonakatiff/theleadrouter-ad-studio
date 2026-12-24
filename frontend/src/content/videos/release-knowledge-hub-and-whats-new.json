@@ -59,12 +59,12 @@
       "label": "What's New Timeline"
     }
   ],
-  "videoUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/video.mp4",
-  "posterUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/poster.jpg",
-  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/captions.vtt",
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v2/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v2/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v2/captions.vtt",
   "localCaptionsPath": "/videos/release-knowledge-hub-and-whats-new.vtt",
-  "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/thumb-1280x720.jpg",
-  "r2Version": 1,
+  "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v2/thumb-1280x720.jpg",
+  "r2Version": 2,
   "youtubeVideoId": null,
   "youtubeUrl": null,
   "audiences": [
@@ -75,7 +75,7 @@
   "docAnchors": [
     "getting-started"
   ],
-  "recordedAt": "2026-12-24T22:51:19.919Z",
+  "recordedAt": "2026-12-24T23:13:50.785Z",
   "narrationHash": "d44a41412a25bd1f0e15c8b8b9fd719ce2a7fc0ed39d7435264a30aa27bb8ca0",
   "storyboardHash": "22cf5cc9038c7590bf32fdf309d8d2f521db6a9d4845e19a5340d76eda38eaaf",
   "visitedRoutes": [
