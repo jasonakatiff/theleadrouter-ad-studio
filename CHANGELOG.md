@@ -1,5 +1,40 @@
 # Changelog
 
+## Custom audience discovery and page-linked Instagram selection — unreleased
+
+Custom audience loading in Step 3 now avoids concurrent Meta budget collisions, caps heavy cursor
+pagination, merges Business Manager and primary audience lookups, caches results with an inline
+refresh button, and surfaces lookup errors directly under the audience picker.
+
+Instagram selection in Step 4 now queries the selected Facebook Page's own connected Instagram
+account (including a page-token fallback when needed) alongside the ad account's connected and
+assigned Instagram accounts, displays the Page's own Instagram first below the Page default,
+refreshes when the selected Page changes, and validates the Page's Instagram in campaign preflight.
+
+## Ad Studio positioned as where agents and humans launch and optimize ads together — unreleased
+
+The login screen, page description, README and brand guidelines now present Ad Studio as the
+open-source platform where agents and humans launch and optimize ads together, and warn
+against letting agents work in ad accounts directly: ad networks are starting to ban it, and
+agents that ignore API limits can get API access shut off. The login adds a fourth stage, Analyze, next to
+Research, Create and Launch. The README's new "Built for AI media teams" section lists only
+capabilities on main: shared request pacing, scoped expiring workspace keys, server-side encrypted connections, the
+durable posting queue, Meta change guardrails, change attribution and the OpenAPI docs pack.
+Wording only; no behaviour, routes or names change.
+## Knowledge Hub brings theLeadRouter playbooks into Ad Studio — unreleased
+
+Signed-in users get a Knowledge Hub page in the sidebar listing theLeadRouter Blog & Labs
+playbooks (media buying, creative tests, tracking), filterable by topic, each opening the
+full article in a new tab. The login screen shows the two newest playbooks.
+
+The backend reads the public feed at `https://theleadrouter.com/blog/feed.json` server-side,
+caches it for 15 minutes, serves the last good copy if the feed fails and hides the hub when
+no copy exists. Self-hosted installs can point `KNOWLEDGE_HUB_FEED_URL` at another feed or
+set it empty to turn the hub off.
+
+[Plan](.claude/plans/knowledge-hub.md). Tests: 11 backend + 6 frontend new; backend unit and
+security suites 372 passing; frontend 137 passing.
+
 ## Browser, API and build hardening — unreleased
 
 Ad Studio now tells browsers to load production scripts from the app itself and

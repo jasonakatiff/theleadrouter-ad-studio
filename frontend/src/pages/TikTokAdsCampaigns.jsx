@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import ConnectAccountCard from '../components/ConnectAccountCard';
 import ConfirmationModal from '../components/ConfirmationModal';
 import PerformanceTable from '../components/PerformanceTable';
+import { safeOAuthUrl } from '../utils/safeUrl';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
@@ -103,7 +104,11 @@ export default function TikTokAdsCampaigns() {
                 const error = await response.json().catch(() => ({}));
                 throw new Error(error.detail || 'Failed to start TikTok connection');
             }
-            window.location.href = (await response.json()).oauth_url;
+            const safeRedirect = safeOAuthUrl((await response.json()).oauth_url);
+            if (!safeRedirect) {
+                throw new Error('Invalid OAuth redirect URL');
+            }
+            window.location.href = safeRedirect;
         } catch (error) {
             showError(error.message || 'Failed to start TikTok connection');
         }

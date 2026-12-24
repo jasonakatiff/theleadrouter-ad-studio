@@ -113,13 +113,28 @@ class TestFileUploadSecurity:
         # but should not cause server error
         assert response.status_code != status.HTTP_500_INTERNAL_SERVER_ERROR
 
-    @pytest.mark.xfail(reason="Upload endpoint currently doesn't require auth - security gap to address")
-    def test_upload_requires_auth(self, client):
-        """Test that uploads require authentication.
+    def test_reject_html_disguised_as_image(self, client, auth_headers):
+        """Test that HTML/JS payloads disguised with an image extension are rejected."""
+        file_content = b"<!doctype html><script>alert(1)</script>"
 
-        NOTE: Currently fails because /api/v1/uploads/ doesn't require authentication.
-        This is a security issue that should be addressed.
-        """
+        response = client.post(
+            "/api/v1/uploads/",
+            files={"file": ("evil.jpg", BytesIO(file_content), "text/html")},
+            headers=auth_headers,
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_reject_empty_upload(self, client, auth_headers):
+        """Test that empty files are rejected."""
+        response = client.post(
+            "/api/v1/uploads/",
+            files={"file": ("empty.png", BytesIO(b""), "image/png")},
+            headers=auth_headers,
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_upload_requires_auth(self, client):
+        """Test that uploads require authentication."""
         file_content = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
 
         response = client.post(

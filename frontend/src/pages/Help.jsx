@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, Download, ExternalLink, Search } from 'lucide-react';
 import { API_BASE, downloadBlob } from '../lib/platformApi';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { APP_TITLE } from '../lib/branding';
 import { WalkthroughVideoCard } from '../components/videos/WalkthroughVideoCard';
 import { ALL_WALKTHROUGH_VIDEOS } from '../content/videos';
 
 export default function Help() {
+    const { authFetch } = useAuth();
     const { showError } = useToast();
     const [docs, setDocs] = useState([]),
         [schema, setSchema] = useState(null),
@@ -21,10 +23,10 @@ export default function Help() {
         async function load() {
             try {
                 const [guides, contract] = await Promise.all([
-                    fetch(`${API_BASE}/help/docs`, {
+                    authFetch(`${API_BASE}/help/docs`, {
                         signal: controller.signal,
                     }),
-                    fetch(`${API_BASE}/openapi.json`, {
+                    authFetch(`${API_BASE}/openapi.json`, {
                         signal: controller.signal,
                     }),
                 ]);
@@ -44,7 +46,7 @@ export default function Help() {
         }
         load();
         return () => controller.abort();
-    }, [revision]);
+    }, [authFetch, revision]);
     const endpoints = useMemo(
         () =>
             Object.entries(schema?.paths || {}).flatMap(([path, methods]) =>
@@ -77,7 +79,7 @@ export default function Help() {
         if (busy) return;
         setBusy(true);
         try {
-            const response = await fetch(`${API_BASE}${path}`);
+            const response = await authFetch(`${API_BASE}${path}`);
             if (!response.ok) throw new Error('Download failed. Try again.');
             downloadBlob(await response.blob(), filename);
         } catch (err) {
