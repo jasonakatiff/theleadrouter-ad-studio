@@ -1,6 +1,6 @@
 """TikTok Marketing API OAuth, reporting, and guarded campaign creation."""
 from app.telemetry.runtime import capture_exception
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -127,16 +127,24 @@ async def oauth_callback(request: Request, auth_code: Optional[str] = None, code
     if isinstance(advertiser_ids, str):
         advertiser_ids = [advertiser_ids]
     advertiser_ids = [str(a) for a in advertiser_ids if str(a)]
-    if not advertiser_ids or not tokens.get("refresh_token") or not tokens.get("access_token"):
-        raise HTTPException(status_code=400, detail="TikTok OAuth did not return an advertiser and renewable tokens.")
+    if not advertiser_ids or not tokens.get("access_token"):
+        raise HTTPException(status_code=400, detail="TikTok OAuth did not return an advertiser and access token.")
     # Multi-advertiser parity (Sprint 7): store every advertiser in the grant,
     # the same shape Meta/Google Ads use. The connection auto-activates only
     # when the grant covers a single advertiser; otherwise the user picks one
     # via /connection/select right after the redirect.
     select_required = len(advertiser_ids) > 1
+    refresh_token = tokens.get("refresh_token")
+    expires_in = tokens.get("expires_in")
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(seconds=int(expires_in))
+        if isinstance(expires_in, (int, float)) and expires_in > 0
+        else None
+    )
     values = {
-        "encrypted_refresh_token": encrypt_token(tokens["refresh_token"]),
+        "encrypted_refresh_token": encrypt_token(refresh_token) if refresh_token else "",
         "encrypted_access_token": encrypt_token(tokens["access_token"]),
+        "access_token_expires_at": expires_at,
     }
     db.query(TikTokAdsConnection).filter(
         TikTokAdsConnection.user_id == user_id
