@@ -13,6 +13,7 @@ from facebook_business.adobjects.page import Page
 from dotenv import load_dotenv
 from pathlib import Path
 from facebook_business.adobjects.user import User
+from facebook_business.exceptions import FacebookRequestError
 import time
 import threading
 import hashlib
@@ -20,6 +21,58 @@ from copy import deepcopy
 from app.services.campaign_validation import campaign_params, adset_params
 from app.delivery.media import download_media
 from app.delivery.config import GRAPH_VERSION
+
+_META_SECRET_QUERY_RE = re.compile(
+    r"(access_token|appsecret_proof|client_secret)=([^&\s\"'<>]+)",
+    re.IGNORECASE,
+)
+
+
+def redact_meta_secrets(text: str) -> str:
+    """Redact Meta credentials from any string before returning or logging."""
+    return _META_SECRET_QUERY_RE.sub(r"\1=[REDACTED]", str(text))
+
+
+def validate_meta_account_id(value: str) -> str:
+    """Validate and normalize a Meta ad account ID (`act_<digits>`)."""
+    if not isinstance(value, str):
+        raise ValueError("Invalid ad_account_id: must be numeric or act_<digits>")
+    cleaned = value.strip()
+    if not re.fullmatch(r"(act_)?[0-9]+", cleaned):
+        raise ValueError("Invalid ad_account_id: must be numeric or act_<digits>")
+    return cleaned if cleaned.startswith("act_") else f"act_{cleaned}"
+
+
+def validate_meta_object_id(value: str, label: str = "Meta ID") -> str:
+    """Validate a Meta numeric object ID (campaign, adset, ad, page, video)."""
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid {label}: must contain only digits")
+    cleaned = value.strip()
+    if not re.fullmatch(r"[0-9]+", cleaned):
+        raise ValueError(f"Invalid {label}: must contain only digits")
+    return cleaned
+
+
+def sanitize_meta_error(
+    exc: Exception,
+    default_message: str = "Unable to reach Meta Ads right now. Please try again.",
+) -> str:
+    """Return a safe user-facing Meta error without leaking URLs or access tokens."""
+    if isinstance(exc, FacebookRequestError):
+        body = exc.body() if callable(getattr(exc, "body", None)) else {}
+        error_obj = body.get("error", {}) if isinstance(body, dict) else {}
+        safe_msg = error_obj.get("error_user_msg") or exc.api_error_message()
+        if safe_msg:
+            return redact_meta_secrets(safe_msg)
+        return default_message
+    if isinstance(exc, (ValueError, FacebookConnectionError)):
+        return redact_meta_secrets(str(exc))
+    raw = str(exc)
+    if "No Ad Account ID provided" in raw:
+        return "No Ad Account ID provided and no default account set."
+    if "NoneType" in raw or ("encode" in raw and "None" in raw):
+        return "No connected Meta Ads account. Connect Meta Ads in Facebook Campaigns first."
+    return default_message
 
 # Load .env from project root (parent of backend)
 env_path = Path(__file__).resolve().parent.parent.parent.parent / '.env'
@@ -53,17 +106,15 @@ class FacebookService:
 
             # Only set up the AdAccount object if we have an ID
             if self.ad_account_id:
-                # Ensure ad account ID has 'act_' prefix
-                account_id = self.ad_account_id
-                if not account_id.startswith('act_'):
-                    account_id = f'act_{account_id}'
+                account_id = validate_meta_account_id(self.ad_account_id)
                 self.account = AdAccount(account_id, api=self.api)
 
             return True
+        except ValueError:
+            raise
         except Exception as e:
-            # Re-raise the exception so the caller knows what went wrong
             capture_exception(e, "facebook_service.initialize")
-            raise Exception(f"Facebook API Init Error: {str(e)}")
+            raise RuntimeError(sanitize_meta_error(e, "Facebook API initialization failed.")) from None
 
 
     def get_ad_accounts(self, force_refresh=False):
@@ -106,11 +157,7 @@ class FacebookService:
     def get_custom_audiences(self, ad_account_id, force_refresh=False):
         if not self.api:
             self.initialize()
-        normalized_account_id = (
-            ad_account_id
-            if str(ad_account_id).startswith('act_')
-            else f'act_{ad_account_id}'
-        )
+        normalized_account_id = validate_meta_account_id(ad_account_id)
 
         def load():
             from app.delivery.budget import RequestDeferred
@@ -286,12 +333,10 @@ class FacebookService:
     def get_instagram_accounts(self, ad_account_id, page_id=None, force_refresh=False):
         if not self.api:
             self.initialize()
-        normalized_account_id = (
-            ad_account_id
-            if str(ad_account_id).startswith('act_')
-            else f'act_{ad_account_id}'
+        normalized_account_id = validate_meta_account_id(ad_account_id)
+        normalized_page_id = (
+            validate_meta_object_id(page_id, "Facebook page ID") if page_id else None
         )
-        normalized_page_id = str(page_id).strip() if page_id else None
 
         def load():
             from app.delivery.budget import RequestDeferred, create_api
@@ -445,10 +490,9 @@ class FacebookService:
         if not self.api:
             self.initialize()
         if ad_account_id:
-            if not ad_account_id.startswith('act_'):
-                ad_account_id = f'act_{ad_account_id}'
-            self.api._budget_account_id = ad_account_id
-            return AdAccount(ad_account_id, api=self.api)
+            normalized = validate_meta_account_id(ad_account_id)
+            self.api._budget_account_id = normalized
+            return AdAccount(normalized, api=self.api)
 
         if self.account:
             return self.account
@@ -689,7 +733,10 @@ class FacebookService:
 
         if campaign_id:
             # Fetch from campaign
-            campaign = Campaign(campaign_id, api=self.api)
+            safe_campaign_id = validate_meta_object_id(campaign_id, "campaign_id")
+            if not self.api:
+                self.initialize()
+            campaign = Campaign(safe_campaign_id, api=self.api)
             return campaign.get_ad_sets(fields=fields)
 
         account = self._get_account(ad_account_id)
@@ -697,7 +744,10 @@ class FacebookService:
 
     def get_ads(self, adset_id):
         """Fetch all ads for a specific ad set."""
-        adset = AdSet(adset_id, api=self.api)
+        safe_adset_id = validate_meta_object_id(adset_id, "adset_id")
+        if not self.api:
+            self.initialize()
+        adset = AdSet(safe_adset_id, api=self.api)
         fields = [
             Ad.Field.id,
             Ad.Field.name,
@@ -711,7 +761,9 @@ class FacebookService:
         data = dict(adset_data)
         campaign_id = data.get('campaign_id')
         if campaign_id:
-            campaign = Campaign(campaign_id, api=self.api).api_get(fields=['objective', 'daily_budget', 'lifetime_budget', 'bid_strategy'])
+            safe_campaign_id = validate_meta_object_id(str(campaign_id), "campaign_id")
+            data['campaign_id'] = safe_campaign_id
+            campaign = Campaign(safe_campaign_id, api=self.api).api_get(fields=['objective', 'daily_budget', 'lifetime_budget', 'bid_strategy'])
             data['objective'] = campaign['objective']
             data['budgetType'] = 'CBO' if campaign.get('daily_budget') or campaign.get('lifetime_budget') else 'ABO'
             if data['budgetType'] == 'CBO':
@@ -963,7 +1015,10 @@ class FacebookService:
         the Graph API `insights` edge. The plain campaign list only returns
         metadata (name, status, budget) — this is what the cross-platform
         Overview page needs for the Meta side."""
-        campaign = Campaign(campaign_id, api=self.api)
+        safe_campaign_id = validate_meta_object_id(str(campaign_id), "campaign_id")
+        if not self.api:
+            self.initialize()
+        campaign = Campaign(safe_campaign_id, api=self.api)
 
         fields = [
             'spend',
