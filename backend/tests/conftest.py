@@ -13,7 +13,7 @@ from cryptography.fernet import Fernet
 os.environ.setdefault("OAUTH_TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 from app.main import app
-from app.core.rate_limit import limiter
+from app.core.rate_limit import limiter, reset_login_account_limits
 
 # Fixtures log in once per test, which trips the 5/min login limit. Disable for tests.
 limiter.enabled = False
@@ -21,7 +21,6 @@ from app.database import Base, get_db
 from app.models import User, Role
 from app.core.security import get_password_hash
 from app.core.config import settings
-from app.core.rate_limit import limiter
 
 # Use DATABASE_URL from env (CI sets this to localhost postgres)
 # No fallback - DATABASE_URL must be set
@@ -43,7 +42,9 @@ def _reset_rate_limiter():
     limiter state; it has no effect on production.
     """
     limiter.reset()
+    reset_login_account_limits()
     yield
+    reset_login_account_limits()
 
 
 @pytest.fixture(scope="function")
@@ -103,6 +104,8 @@ def test_user(db_session):
         ("campaigns:write", "Write campaigns"),
         ("ads:write", "Write ads"),
         ("ads:delete", "Delete ads"),
+        ("templates:write", "Write templates"),
+        ("templates:delete", "Delete templates"),
         ("brands:write", "Write brands"),
         ("brands:delete", "Delete brands"),
         ("products:write", "Write products"),

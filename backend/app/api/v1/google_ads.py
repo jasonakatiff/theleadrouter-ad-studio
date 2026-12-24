@@ -64,8 +64,8 @@ PROVIDER = "google-ads"
 
 
 class CreateCampaignRequest(BaseModel):
-    name: str
-    daily_budget_micros: int
+    name: str = Field(min_length=1, max_length=255)
+    daily_budget_micros: int = Field(gt=0, le=MAX_PG_BIGINT)
     keywords: Optional[List[str]] = None
     confirm: bool = False
 
@@ -414,6 +414,14 @@ async def create_campaign(
     """Create a new Search campaign. Always created PAUSED -- activating it
     is a separate, explicit action (see /campaigns/{id}/enable)."""
     _require_confirmed(body.confirm)
+    if (
+        settings.max_daily_budget_micros > 0
+        and body.daily_budget_micros > settings.max_daily_budget_micros
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Daily budget ({body.daily_budget_micros} micros) exceeds server maximum ({settings.max_daily_budget_micros} micros).",
+        )
     connection = _get_active_connection(db, current_user.id)
     _require_configured()
     try:
@@ -731,6 +739,7 @@ async def update_campaign_budget(
         previous_budget_minor=previous_budget_micros,
         min_daily_budget_minor=None,
         confirm_large_delta=body.confirm_large_delta,
+        max_daily_budget_minor=settings.max_daily_budget_micros,
     )
 
     intent = begin_mutation_intent(

@@ -24,6 +24,10 @@ from app.services.meta_ads_oauth import build_oauth_url, exchange_code, list_ad_
 from sqlalchemy.orm import Session
 from app.services.campaign_validation import money_to_minor
 from app.services.meta_connection import resolve_meta_connection, personal_meta_connection
+from app.delivery.mutations import (
+    verify_meta_account_access,
+    verify_meta_account_access_for_enqueue,
+)
 
 from app.delivery.budget import RequestDeferred, now_utc
 
@@ -47,6 +51,8 @@ def raise_if_budget_busy(error):
 
 
 def _raise_meta_error(error: Exception, context: str, *, status_code: int = 500, value_error_status: int = 422):
+    if isinstance(error, HTTPException):
+        raise error
     raise_if_budget_busy(error)
     capture_exception(error, context)
     if isinstance(error, ValueError):
@@ -58,6 +64,17 @@ def _raise_meta_error(error: Exception, context: str, *, status_code: int = 500,
         status_code=status_code,
         detail=sanitize_meta_error(error),
     ) from None
+
+
+def _enforce_meta_account(
+    db: Session,
+    current_user: User,
+    service: FacebookService,
+    ad_account_id: Optional[str],
+) -> Optional[str]:
+    if not ad_account_id:
+        return None
+    return verify_meta_account_access(db, current_user, ad_account_id, service)
 
 
 PROVIDER = "meta-ads"
@@ -246,10 +263,12 @@ def get_ad_accounts(
 def read_campaigns(
     ad_account_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
 ):
     try:
-        campaigns = service.get_campaigns(ad_account_id)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        campaigns = service.get_campaigns(checked_account)
         # Convert FB objects to dicts
         return [dict(c) for c in campaigns]
     except Exception as e:
@@ -260,10 +279,12 @@ def create_campaign(
     campaign: Dict[str, Any],
     ad_account_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(require_permission("campaigns:write"))
+    current_user: User = Depends(require_permission("campaigns:write")),
+    db: Session = Depends(get_db),
 ):
     try:
-        result = service.create_campaign(campaign, ad_account_id)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        result = service.create_campaign(campaign, checked_account)
         return dict(result)
     except Exception as e:
         _raise_meta_error(e, "facebook.create_campaign", value_error_status=400)
@@ -272,10 +293,12 @@ def create_campaign(
 def read_pixels(
     ad_account_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
 ):
     try:
-        pixels = service.get_pixels(ad_account_id)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        pixels = service.get_pixels(checked_account)
         # Convert FB objects to dicts
         return [dict(p) for p in pixels]
     except Exception as e:
@@ -286,10 +309,12 @@ def read_pages(
     ad_account_id: Optional[str] = None,
     refresh: bool = False,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
 ):
     try:
-        pages = service.get_pages(ad_account_id, force_refresh=refresh)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        pages = service.get_pages(checked_account, force_refresh=refresh)
         return pages
     except Exception as e:
         _raise_meta_error(e, "facebook.read_pages")
@@ -300,10 +325,12 @@ def read_adsets(
     ad_account_id: Optional[str] = None,
     campaign_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
 ):
     try:
-        adsets = service.get_adsets(ad_account_id, campaign_id)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        adsets = service.get_adsets(checked_account, campaign_id)
         return [dict(a) for a in adsets]
     except Exception as e:
         _raise_meta_error(e, "facebook.read_adsets")
@@ -313,10 +340,12 @@ def create_adset(
     adset: Dict[str, Any],
     ad_account_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(require_permission("campaigns:write"))
+    current_user: User = Depends(require_permission("campaigns:write")),
+    db: Session = Depends(get_db),
 ):
     try:
-        result = service.create_adset(adset, ad_account_id)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        result = service.create_adset(adset, checked_account)
         return dict(result)
     except Exception as e:
         _raise_meta_error(e, "facebook.create_adset", value_error_status=400)
@@ -326,10 +355,12 @@ def create_creative(
     creative: Dict[str, Any],
     ad_account_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(require_permission("campaigns:write"))
+    current_user: User = Depends(require_permission("campaigns:write")),
+    db: Session = Depends(get_db),
 ):
     try:
-        result = service.create_creative(creative, ad_account_id)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        result = service.create_creative(creative, checked_account)
         return dict(result)
     except Exception as e:
         _raise_meta_error(e, "facebook.create_creative", value_error_status=400)
@@ -352,7 +383,7 @@ def create_ad(
 ):
     from app.delivery.queue import enqueue
     from app.delivery.api import job_json, problem
-    account_id = ad_account_id if ad_account_id.startswith('act_') else 'act_' + ad_account_id
+    account_id = verify_meta_account_access_for_enqueue(db, current_user, ad_account_id)
     try:
         return job_json(enqueue(db, current_user.id, idempotency_key, account_id, 'ad', ad.model_dump()))
     except ValueError as error:
@@ -383,6 +414,7 @@ def read_insights(
     breakdown: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
     current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
 ):
     """Return Facebook Marketing API insights (spend, impressions, CTR, ROAS, etc.).
 
@@ -390,11 +422,12 @@ def read_insights(
     or since+until (YYYY-MM-DD) for a custom range. Level is account/campaign/adset/ad.
     """
     try:
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
         time_range = None
         if since and until:
             time_range = {"since": since, "until": until}
         rows = service.get_insights(
-            ad_account_id=ad_account_id,
+            ad_account_id=checked_account,
             level=level,
             date_preset=date_preset,
             time_range=time_range,
@@ -565,13 +598,15 @@ def upload_image(
     data: Dict[str, str],
     ad_account_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(require_permission("campaigns:write"))
+    current_user: User = Depends(require_permission("campaigns:write")),
+    db: Session = Depends(get_db),
 ):
     try:
         image_url = data.get("image_url")
         if not image_url:
             raise HTTPException(status_code=400, detail="image_url is required")
-        image_hash = service.upload_image(image_url, ad_account_id)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        image_hash = service.upload_image(image_url, checked_account)
         return {"image_hash": image_hash}
     except HTTPException:
         raise
@@ -583,14 +618,15 @@ def upload_video(
     data: Dict[str, Any],
     ad_account_id: Optional[str] = None,
     service: FacebookService = Depends(get_facebook_service),
-    current_user: User = Depends(require_permission("campaigns:write"))
+    current_user: User = Depends(require_permission("campaigns:write")),
+    db: Session = Depends(get_db),
 ):
     """Upload a video to Facebook Ad Library.
 
     Request body:
         video_url: URL of the video to upload
         wait_for_ready: Whether to wait for processing (default True)
-        timeout: Max seconds to wait (default 600)
+        timeout: Max seconds to wait (default 600, max 600)
 
     Returns:
         video_id: Facebook video ID
@@ -601,13 +637,26 @@ def upload_video(
     if not video_url:
         raise HTTPException(status_code=400, detail="video_url is required")
 
+    raw_timeout = data.get("timeout", 600)
+    if (
+        isinstance(raw_timeout, bool)
+        or not isinstance(raw_timeout, (int, float))
+        or raw_timeout < 1
+        or raw_timeout > 600
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="timeout must be a number between 1 and 600 seconds",
+        )
+    timeout = int(raw_timeout)
+
     try:
-        wait_for_ready = data.get("wait_for_ready", True)
-        timeout = data.get("timeout", 600)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        wait_for_ready = bool(data.get("wait_for_ready", True))
 
         result = service.upload_video(
             video_url,
-            ad_account_id,
+            checked_account,
             wait_for_ready=wait_for_ready,
             timeout=timeout
         )
@@ -674,9 +723,11 @@ def read_custom_audiences(
     refresh: bool = False,
     service: FacebookService = Depends(get_facebook_service),
     current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
 ):
     try:
-        return service.get_custom_audiences(ad_account_id, force_refresh=refresh)
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
+        return service.get_custom_audiences(checked_account, force_refresh=refresh)
     except Exception as error:
         _raise_meta_error(error, "facebook.read_custom_audiences", status_code=502)
 
@@ -688,12 +739,14 @@ def read_instagram_accounts(
     refresh: bool = False,
     service: FacebookService = Depends(get_facebook_service),
     current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
 ):
     if page_id is not None and not re.fullmatch(r"[0-9]+", page_id):
         raise HTTPException(status_code=422, detail="Facebook page ID must contain only digits")
     try:
+        checked_account = _enforce_meta_account(db, current_user, service, ad_account_id)
         return service.get_instagram_accounts(
-            ad_account_id,
+            checked_account,
             page_id=page_id,
             force_refresh=refresh,
         )

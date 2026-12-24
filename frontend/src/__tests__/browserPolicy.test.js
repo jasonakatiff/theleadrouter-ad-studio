@@ -30,6 +30,8 @@ test('the API proxy preserves the browser host and port on redirects', () => {
   const config = readFileSync('nginx.conf', 'utf8')
   const api = config.match(/location \^~ \/api\/\s*\{([^}]+)\}/)?.[1]
   expect(api).toContain('proxy_set_header Host $http_host;')
+  expect(api).toContain('proxy_set_header X-Forwarded-For $remote_addr;')
+  expect(api).not.toContain('$proxy_add_x_forwarded_for')
 })
 
 test.each([

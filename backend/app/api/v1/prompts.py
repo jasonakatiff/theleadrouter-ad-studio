@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 from app.database import get_db
 from app.models import Prompt, User
-from app.core.deps import get_current_active_user
+from app.core.deps import get_current_active_user, require_permission
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -51,7 +51,7 @@ def get_prompt(prompt_id: str, db: Session = Depends(get_db), current_user: User
     return prompt
 
 @router.post("/", response_model=PromptResponse)
-def create_prompt(prompt: PromptCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+def create_prompt(prompt: PromptCreate, db: Session = Depends(get_db), current_user: User = Depends(require_permission("templates:write"))):
     """Create a new prompt"""
     # Check if prompt with this ID already exists
     existing = db.query(Prompt).filter(Prompt.id == prompt.id).first()
@@ -65,7 +65,7 @@ def create_prompt(prompt: PromptCreate, db: Session = Depends(get_db), current_u
     return db_prompt
 
 @router.put("/{prompt_id}", response_model=PromptResponse)
-def update_prompt(prompt_id: str, prompt: PromptUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+def update_prompt(prompt_id: str, prompt: PromptUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_permission("templates:write"))):
     """Update an existing prompt"""
     db_prompt = db.query(Prompt).filter(Prompt.id == prompt_id).first()
     if not db_prompt:
@@ -81,7 +81,7 @@ def update_prompt(prompt_id: str, prompt: PromptUpdate, db: Session = Depends(ge
     return db_prompt
 
 @router.delete("/{prompt_id}")
-def delete_prompt(prompt_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+def delete_prompt(prompt_id: str, db: Session = Depends(get_db), current_user: User = Depends(require_permission("templates:delete"))):
     """Delete a prompt"""
     db_prompt = db.query(Prompt).filter(Prompt.id == prompt_id).first()
     if not db_prompt:

@@ -1,5 +1,5 @@
 from app.telemetry.runtime import capture_exception
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Request
 from sqlalchemy.orm import Session
 from typing import List, Tuple
 from app.database import get_db
@@ -10,13 +10,16 @@ from app.schemas.research import (
 from app.services.research_service import ResearchService
 from app.services.rate_limiter import rate_limiter
 from app.models import User
-from app.core.deps import get_current_active_user
+from app.core.deps import get_current_active_user, require_permission
+from app.core.rate_limit import limiter
 
 router = APIRouter()
 
 @router.post("/search", response_model=List[ScrapedAdSearchResult])
+@limiter.limit("30/minute")
 async def search_ads(
-    request: AdSearchRequest,
+    request: Request,
+    payload: AdSearchRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
@@ -30,13 +33,15 @@ async def search_ads(
         )
 
     service = ResearchService(db)
-    return await service.search_ads_async(request)
+    return await service.search_ads_async(payload)
 
 @router.post("/search-and-save")
+@limiter.limit("30/minute")
 async def search_and_save(
-    request: AdSearchRequest,
+    request: Request,
+    payload: AdSearchRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:write")),
 ):
     """Execute search and save as SavedSearch with all ads"""
     # Check rate limit (now uses database)
@@ -48,7 +53,7 @@ async def search_and_save(
         )
 
     service = ResearchService(db)
-    saved_search, ads = await service.search_and_save(request)
+    saved_search, ads = await service.search_and_save(payload)
     return {
         "search_id": saved_search.id,
         "query": saved_search.query,
@@ -82,7 +87,7 @@ def get_saved_search(
 def delete_saved_search(
     search_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:delete")),
 ):
     """Delete saved search and its ads"""
     service = ResearchService(db)
@@ -142,7 +147,7 @@ def add_to_blacklist(
     page_name: str,
     reason: str = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:write")),
 ):
     """Add page to blacklist"""
     from app.models import PageBlacklist
@@ -168,7 +173,7 @@ def add_to_blacklist(
 def remove_from_blacklist(
     blacklist_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:delete")),
 ):
     """Remove page from blacklist"""
     from app.models import PageBlacklist
@@ -204,7 +209,7 @@ def add_to_keyword_blacklist(
     keyword: str,
     reason: str = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:write")),
 ):
     """Add keyword to blacklist"""
     from app.models import KeywordBlacklist
@@ -230,7 +235,7 @@ def add_to_keyword_blacklist(
 def remove_from_keyword_blacklist(
     blacklist_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:delete")),
 ):
     """Remove keyword from blacklist"""
     from app.models import KeywordBlacklist
@@ -253,8 +258,8 @@ def get_rate_limit(
 
 @router.get("/facebook-pages")
 def get_facebook_pages(
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     sort_by: str = "total_ads",  # total_ads, page_name, last_seen
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
@@ -322,9 +327,11 @@ def get_verticals(
     ]
 
 @router.post("/run-scheduled-searches")
+@limiter.limit("5/minute")
 async def run_scheduled_searches(
+    request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:write")),
 ):
     """Manually trigger scheduled searches (called by cron job)"""
     from app.services.scheduler_service import SchedulerService
@@ -339,7 +346,7 @@ def create_vertical(
     name: str,
     description: str = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:write")),
 ):
     """Create a new vertical"""
     from app.models import Vertical
@@ -420,10 +427,7 @@ def get_vertical_aggregated_ads(
         ]
     except Exception as e:
         capture_exception(e, "research.get_vertical_aggregated_ads")
-        import traceback
-        print(f"Error in get_vertical_aggregated_ads: {str(e)}")
-        print(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Error fetching aggregated ads: {str(e)}")
+        raise HTTPException(status_code=500, detail="Error fetching aggregated ads")
 
 @router.get("/verticals/{vertical_id}/pages/{page_id}/ads")
 def get_vertical_page_ads(
@@ -484,28 +488,27 @@ def get_vertical_page_ads(
         ]
     except Exception as e:
         capture_exception(e, "research.get_vertical_page_ads")
-        import traceback
-        print(f"Error in get_vertical_page_ads: {str(e)}")
-        print(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Error fetching page ads: {str(e)}")
+        raise HTTPException(status_code=500, detail="Error fetching page ads")
 
 
 # ============= Brand Scrape Endpoints =============
 
 @router.post("/brand-scrapes", response_model=BrandScrapeListResponse)
+@limiter.limit("10/minute")
 async def create_brand_scrape(
-    request: BrandScrapeCreate,
+    request: Request,
+    payload: BrandScrapeCreate,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:write")),
 ):
     """Create a new brand scrape and start scraping in background."""
     from app.models import BrandScrape
     from app.services.brand_scraper import BrandScraperService, parse_page_id_from_url, parse_search_query_from_url
 
     # Parse page ID or search query from URL
-    page_id = parse_page_id_from_url(request.page_url)
-    search_query = parse_search_query_from_url(request.page_url)
+    page_id = parse_page_id_from_url(payload.page_url)
+    search_query = parse_search_query_from_url(payload.page_url)
 
     if not page_id and not search_query:
         raise HTTPException(
@@ -515,9 +518,9 @@ async def create_brand_scrape(
 
     # Create brand scrape record
     brand_scrape = BrandScrape(
-        brand_name=request.brand_name,
+        brand_name=payload.brand_name,
         page_id=page_id or search_query,  # Use search query as identifier if no page_id
-        page_url=request.page_url,
+        page_url=payload.page_url,
         status="pending"
     )
     db.add(brand_scrape)
@@ -535,11 +538,10 @@ async def create_brand_scrape(
                 await scraper.scrape_brand(scrape_record)
         except Exception as e:
             capture_exception(e, "research.run_scrape")
-            print(f"Background scrape error: {e}")
             scrape_record = scrape_db.query(BrandScrape).filter(BrandScrape.id == brand_scrape.id).first()
             if scrape_record:
                 scrape_record.status = "failed"
-                scrape_record.error_message = str(e)[:500]
+                scrape_record.error_message = "Brand scrape failed; check server logs for details."
                 scrape_db.commit()
         finally:
             scrape_db.close()
@@ -581,7 +583,7 @@ def get_brand_scrape(
 async def delete_brand_scrape(
     scrape_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_permission("ads:delete")),
 ):
     """Delete a brand scrape and its media from R2."""
     from app.models import BrandScrape
