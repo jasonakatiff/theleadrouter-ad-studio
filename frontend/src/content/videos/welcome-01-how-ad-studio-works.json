@@ -66,21 +66,21 @@
     },
     {
       "timeSec": 39,
-      "endSec": 51,
+      "endSec": 50,
       "label": "Ads Manager Reporting"
     },
     {
-      "timeSec": 51,
+      "timeSec": 50,
       "endSec": 72,
       "label": "Winning Creative Patterns"
     }
   ],
-  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v1/video.mp4",
-  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v1/poster.jpg",
-  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v1/captions.vtt",
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v2/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v2/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v2/captions.vtt",
   "localCaptionsPath": "/videos/welcome-01-how-ad-studio-works.vtt",
   "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v2/thumb-1280x720.jpg",
-  "r2Version": 1,
+  "r2Version": 2,
   "youtubeVideoId": null,
   "youtubeUrl": null,
   "audiences": [
@@ -92,7 +92,7 @@
     "getting-started",
     "creative-analytics"
   ],
-  "recordedAt": "2026-12-19T03:33:08.252Z",
+  "recordedAt": "2026-12-24T23:46:22.450Z",
   "narrationHash": "bdf49cba87721b692d63ebe87e124dbe3744318a4e2384690c25f884999884e6",
   "storyboardHash": "1c726fccf943a7a90de86191370c89b6f2c292ecf22c8ecb5e5d22922c127bd6",
   "visitedRoutes": [

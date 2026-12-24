@@ -75,12 +75,12 @@
       "label": "Claude Code Docs Pack"
     }
   ],
-  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v1/video.mp4",
-  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v1/poster.jpg",
-  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v1/captions.vtt",
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v2/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v2/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v2/captions.vtt",
   "localCaptionsPath": "/videos/welcome-03-creative-analytics-and-ai-agents.vtt",
   "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v2/thumb-1280x720.jpg",
-  "r2Version": 1,
+  "r2Version": 2,
   "youtubeVideoId": null,
   "youtubeUrl": null,
   "audiences": [
@@ -93,7 +93,7 @@
     "api-keys",
     "creative-analytics"
   ],
-  "recordedAt": "2026-12-19T03:30:28.227Z",
+  "recordedAt": "2026-12-24T23:50:16.621Z",
   "narrationHash": "cd047698f734ba6f433e4b7e11fd868e6b0737e35bf722f7df52d6f93759077f",
   "storyboardHash": "d14fe8fd9fa7430485bd21907026388a5f5ef821a0c38224a4d0d91498434a3d",
   "visitedRoutes": [

@@ -1,81 +1,81 @@
 WEBVTT
 
 1
-00:00:03.100 --> 00:00:08.631
+00:00:03.100 --> 00:00:08.773
 To run agentic media buying safely, human
 buyers and AI agents share one reporting
 
 2
-00:00:08.631 --> 00:00:13.824
+00:00:08.773 --> 00:00:14.100
 layer — complete with preset and saved
 column views for spend, cost per lead,
 
 3
-00:00:13.824 --> 00:00:15.510
+00:00:14.100 --> 00:00:15.830
 Hook Rate, and Hold Rate.
 
 4
-00:00:15.710 --> 00:00:20.647
+00:00:16.030 --> 00:00:20.869
 In Creative Analytics, Ad Studio compares
 tagged traits inside each ad set and
 
 5
-00:00:20.647 --> 00:00:25.964
+00:00:20.869 --> 00:00:26.081
 highlights statistically supported winners
 — like our three-second utility bill stat
 
 6
-00:00:25.964 --> 00:00:27.800
+00:00:26.081 --> 00:00:27.880
 hook paired with Founder UGC.
 
 7
-00:00:28.000 --> 00:00:32.938
+00:00:28.080 --> 00:00:33.051
 Under Connections, workspace admins
 control which ad accounts each buyer or
 
 8
-00:00:32.938 --> 00:00:38.270
+00:00:33.051 --> 00:00:38.419
 integration can see and refresh, serving
 cached snapshots locally so agents never
 
 9
-00:00:38.270 --> 00:00:39.850
+00:00:38.419 --> 00:00:40.010
 hammer external ad APIs.
 
 10
-00:00:40.050 --> 00:00:45.387
+00:00:40.210 --> 00:00:45.516
 In API Keys, issue scoped read-only or
 read-and-write tokens for Claude Code and
 
 11
-00:00:45.387 --> 00:00:50.124
+00:00:45.516 --> 00:00:50.225
 autonomous agents. Every agent mutation
 enforces paused-first launches,
 
 12
-00:00:50.124 --> 00:00:53.660
+00:00:50.225 --> 00:00:53.740
 fifty-percent budget change caps, and an
 audit trail.
 
 13
-00:00:53.860 --> 00:00:58.485
+00:00:53.940 --> 00:00:58.601
 Finally, download the one-click
 Documentation Pack in Help and API Docs to
 
 14
-00:00:58.485 --> 00:01:03.610
+00:00:58.601 --> 00:01:03.766
 drop the live OpenAPI spec and Claude Code
 operator guide straight into your agent
 
 15
-00:01:03.610 --> 00:01:04.110
+00:01:03.766 --> 00:01:04.270
 project.
 
 16
-00:01:04.760 --> 00:01:10.274
+00:01:04.920 --> 00:01:10.434
 Install, connect, and let your buyers and
 AI agents scale side by side. For
 
 17
-00:01:10.274 --> 00:01:12.920
+00:01:10.434 --> 00:01:13.080
 operators, by operators. We got you.

@@ -47,7 +47,7 @@
     "theleadrouter ad studio"
   ],
   "transcriptExcerpt": "Right after deploying Ad Studio and signing in as owner, the guided First-Run Setup Wizard walks you from a clean install to your first downloadable ad creative in four quick steps. In Connect AI, paste your own Google Gemini key for ad copy and visual tagging, plus your fal.ai key for image and video rendering — stored encrypted in your workspace database. Next, add your brand and the product or service you are promoting so every generated headline, color accent, and destination URL starts on-brand. As your team grows, Brand Management keeps every client or vertical organized with its own brand colors, voice guidelines, and linked customer profiles. From there, open the Ad Remix Engine to deconstruct proven winning ads into structural blueprints and reconstruct fresh variations for any brand in seconds. Install, connect, and let your buyers and AI agents scale side by side. For operators, by operators. We got you.",
-  "durationSec": 65,
+  "durationSec": 64,
   "chapters": [
     {
       "timeSec": 0,
@@ -71,16 +71,16 @@
     },
     {
       "timeSec": 45,
-      "endSec": 65,
+      "endSec": 64,
       "label": "Ad Remix Blueprints"
     }
   ],
-  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v1/video.mp4",
-  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v1/poster.jpg",
-  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v1/captions.vtt",
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v2/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v2/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v2/captions.vtt",
   "localCaptionsPath": "/videos/welcome-02-first-run-setup-to-first-ad.vtt",
   "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v2/thumb-1280x720.jpg",
-  "r2Version": 1,
+  "r2Version": 2,
   "youtubeVideoId": null,
   "youtubeUrl": null,
   "audiences": [
@@ -92,7 +92,7 @@
     "brands-products-profiles",
     "creative-building"
   ],
-  "recordedAt": "2026-12-19T03:27:54.928Z",
+  "recordedAt": "2026-12-24T23:52:50.568Z",
   "narrationHash": "0ade4ca0a4c9195b2180c095450c3782ad332069f04101bb9726f18971f14a59",
   "storyboardHash": "bd50b8d82c0c40538bc3afb23b4f8d72d1d6319cbff5c7f6a6fa5f1b17fc4afb",
   "visitedRoutes": [
