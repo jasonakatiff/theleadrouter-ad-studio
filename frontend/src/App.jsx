@@ -42,6 +42,7 @@ import LeadRouter from './pages/LeadRouter';
 import ApiKeys from './pages/ApiKeys';
 import { Telemetry } from './pages/Telemetry';
 import Help from './pages/Help';
+import KnowledgeHub from './pages/KnowledgeHub';
 import Themes from './pages/Themes';
 import Plugins from './pages/Plugins';
 import Login from './pages/Login';
@@ -100,6 +101,7 @@ function App() {
                   <Route path="settings/api-keys" element={<ApiKeys />} />
                   <Route path="telemetry" element={<PrivateRoute requiredRole="admin"><Telemetry /></PrivateRoute>} />
                   <Route path="help" element={<Help />} />
+                  <Route path="knowledge-hub" element={<KnowledgeHub />} />
                   <Route path="themes" element={<Themes />} />
                   <Route path="plugins" element={<Plugins />} />
                   <Route

@@ -675,6 +675,7 @@
   }
   .login-steps {
     display: flex;
+    flex-wrap: wrap;
     gap: 24px;
     margin-top: 40px;
     font-size: 11px;
@@ -684,6 +685,41 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .login-playbooks {
+    display: grid;
+    gap: 10px;
+    margin-top: 40px;
+  }
+  .login-playbooks a {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    padding: 12px 14px;
+    border: 1px solid rgb(var(--studio-line));
+    border-radius: 10px;
+    color: rgb(var(--studio-foreground));
+    transition: border-color 150ms ease;
+  }
+  .login-playbooks a:hover,
+  .login-playbooks a:focus-visible {
+    border-color: rgb(var(--studio-brand-ink));
+  }
+  .login-playbooks a span {
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.35;
+  }
+  .login-playbooks a small {
+    grid-row: 2;
+    font-size: 11px;
+    color: rgb(var(--studio-muted));
+  }
+  .login-playbooks a svg {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    align-self: center;
+    color: rgb(var(--studio-brand-ink));
   }
   .login-footer {
     font-size: 10px;
