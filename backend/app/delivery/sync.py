@@ -43,6 +43,36 @@ def record_failure(db, sync, settings, error):
     db.commit()
 
 
+def revive_failed_syncs_for_user(db, owner_id, account_ids=None):
+    """Reset failed DeliverySync rows for a user back to idle after reconnecting Meta."""
+    query = select(DeliverySync).where(
+        DeliverySync.owner_id == owner_id,
+        DeliverySync.status == "failed",
+    )
+    if account_ids:
+        normalized = [
+            acc if str(acc).startswith("act_") else f"act_{acc}"
+            for acc in account_ids
+            if acc
+        ]
+        if normalized:
+            query = query.where(DeliverySync.account_id.in_(normalized))
+    failed_syncs = list(db.scalars(query))
+    if not failed_syncs:
+        return 0
+    now = utcnow()
+    sync_ids = [item.id for item in failed_syncs]
+    db.execute(delete(StagedInsight).where(StagedInsight.sync_id.in_(sync_ids)))
+    for sync in failed_syncs:
+        sync.status = "idle"
+        sync.failures = 0
+        sync.error_message = None
+        sync.report_state = None
+        sync.run_started_at = None
+        sync.next_run_at = now
+    return len(failed_syncs)
+
+
 def check_deadline(sync):
     if utcnow() >= sync.run_started_at + timedelta(
         seconds=config.READ_DEADLINE_SECONDS

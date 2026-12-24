@@ -9,6 +9,7 @@ from app.telemetry.runtime import capture_exception
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 from google.ads.googleads.errors import GoogleAdsException
 from sqlalchemy.orm import Session
 
@@ -56,6 +57,21 @@ def _fetch_meta_rows(db: Session, user_id: str, ad_account_id: Optional[str], da
     service = resolve_facebook_service(db, user_id)
     if service.ad_account_id is None and ad_account_id:
         service.ad_account_id = validate_meta_account_id(ad_account_id)
+    if hasattr(service, "get_campaign_insights_summary"):
+        insights_rows = service.get_campaign_insights_summary(
+            service.ad_account_id, date_preset=date_preset
+        )
+        return [
+            _normalize(
+                "meta",
+                row.get("campaign_name") or row.get("campaign_id") or "Unknown campaign",
+                row.get("spend", 0.0),
+                row.get("impressions", 0),
+                row.get("clicks", 0),
+                row.get("conversions", 0.0),
+            )
+            for row in insights_rows
+        ]
     campaigns = service.get_campaigns(service.ad_account_id)
     rows = []
     for campaign in campaigns:
@@ -139,7 +155,11 @@ async def build_overview(
     errors: Dict[str, str] = {}
 
     try:
-        rows.extend(_fetch_meta_rows(db, user_id, ad_account_id, date_preset))
+        rows.extend(
+            await run_in_threadpool(
+                _fetch_meta_rows, db, user_id, ad_account_id, date_preset
+            )
+        )
     except Exception as exc:  # Meta config/API errors shouldn't block Google's rows
         capture_exception(exc, "overview.build_overview")
         errors["meta"] = sanitize_meta_error(exc)

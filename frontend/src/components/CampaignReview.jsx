@@ -208,7 +208,7 @@ export function CampaignReview({ onBack }) {
                                                     'lifetime_budget',
                                                     'bid_amount',
                                                 ].includes(key)
-                                                    ? `${minorToMoney(value)} ${review.account.currency}`
+                                                    ? `${minorToMoney(value, review.account.currency)} ${review.account.currency}`
                                                     : key === 'start_time'
                                                       ? `${new Date(value).toLocaleString('en-US', { timeZone: review.account.timezone_name })} (${review.account.timezone_name})`
                                                       : typeof value === 'object'
@@ -256,7 +256,7 @@ export function CampaignReview({ onBack }) {
                                             <p className="text-xs text-muted mt-1">
                                                 {count} ad{count === 1 ? '' : 's'}
                                                 {item.daily_budget != null
-                                                    ? ` · ${minorToMoney(item.daily_budget)} ${review.account.currency}/day`
+                                                    ? ` · ${minorToMoney(item.daily_budget, review.account.currency)} ${review.account.currency}/day`
                                                     : ''}
                                             </p>
                                         </div>

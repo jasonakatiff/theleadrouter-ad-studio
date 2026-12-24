@@ -39,7 +39,7 @@ export default function AdSetStep({ onNext, onBack }) {
     const [lookupError, setLookupError] = useState('');
     const config = OBJECTIVES[campaignData.objective];
     const currency = selectedAdAccount?.currency || 'USD';
-    const minimum = minorToMoney(selectedAdAccount?.minDailyBudget || 1);
+    const minimum = minorToMoney(selectedAdAccount?.minDailyBudget || 1, currency);
     const update = (field, value) =>
         setAdsetData((previous) => ({ ...previous, [field]: value, isExisting: false }));
     const updateTargeting = (targeting) => update('targeting', targeting);
@@ -103,8 +103,8 @@ export default function AdSetStep({ onNext, onBack }) {
             fbAdsetId: adset.id,
             name: adset.name,
             optimizationGoal: adset.optimization_goal,
-            dailyBudget: minorToMoney(adset.daily_budget || 0),
-            bidAmount: minorToMoney(adset.bid_amount || 0),
+            dailyBudget: minorToMoney(adset.daily_budget || 0, currency),
+            bidAmount: minorToMoney(adset.bid_amount || 0, currency),
             pixelId: adset.promoted_object?.pixel_id || '',
             conversionEvent: adset.promoted_object?.custom_event_type || '',
             isExisting: true,

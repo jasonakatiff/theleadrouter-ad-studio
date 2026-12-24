@@ -444,22 +444,23 @@ export function validateWizard(state, step = null) {
     const add = (field, message) => errors.push({ field, message });
     const check = (n) => step === null || step === n;
     const budget = (data, prefix) => {
+        const currency = account?.currency || 'USD';
         if (account && account.minDailyBudget == null)
             add(`${prefix}.dailyBudget`, 'Sync the ad account to load its minimum daily budget.');
         try {
-            const minor = moneyToMinor(data.dailyBudget);
+            const minor = moneyToMinor(data.dailyBudget, currency);
             const min = Math.max(1, Number(account?.minDailyBudget || 1));
             if (minor < min)
                 add(
                     `${prefix}.dailyBudget`,
-                    `Daily budget must be at least ${minorToMoney(min)} ${account?.currency || ''}.`,
+                    `Daily budget must be at least ${minorToMoney(min, currency)} ${account?.currency || ''}.`,
                 );
         } catch (error) {
             add(`${prefix}.dailyBudget`, error.message);
         }
         if (['COST_CAP', 'LOWEST_COST_WITH_BID_CAP'].includes(data.bidStrategy)) {
             try {
-                if (moneyToMinor(data.bidAmount) < 1) throw new Error();
+                if (moneyToMinor(data.bidAmount, currency) < 1) throw new Error();
             } catch {
                 add(`${prefix}.bidAmount`, 'Enter a positive bid amount.');
             }

@@ -39,7 +39,8 @@ const CampaignStep = ({ onNext, onBack }) => {
     const handleSelectExisting = (campaign) => {
         setSelectedCampaign(campaign);
 
-        const dailyBudget = minorToMoney(campaign.dailyBudget || 0);
+        const currency = selectedAdAccount?.currency || 'USD';
+        const dailyBudget = minorToMoney(campaign.dailyBudget || 0, currency);
         const lifetimeBudget = campaign.lifetimeBudget || '0';
 
         // CBO campaigns have budget set at campaign level
@@ -248,7 +249,10 @@ const CampaignStep = ({ onNext, onBack }) => {
                                         id="campaignData.dailyBudget" aria-invalid={errors.some(error => error.field === 'campaignData.dailyBudget')} value={campaignData.dailyBudget || ''}
                                         onChange={(e) => handleInputChange('dailyBudget', e.target.value)}
                                         placeholder="100"
-                                        min={minorToMoney(selectedAdAccount?.minDailyBudget || 1)}
+                                        min={minorToMoney(
+                                            selectedAdAccount?.minDailyBudget || 1,
+                                            selectedAdAccount?.currency || 'USD',
+                                        )}
                                         step="0.01"
                                         className="w-full pl-7 pr-4 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-transparent"
                                     />

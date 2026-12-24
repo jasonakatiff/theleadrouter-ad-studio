@@ -240,11 +240,15 @@ def require_api_key_scope(required_scope: str) -> Callable:
         key_hash = _hash_api_key(raw_key)
         now = datetime.now(timezone.utc)
         api_key = db.query(ApiKey).filter(ApiKey.key_hash == key_hash).first()
-        if (
-            api_key is None
-            or api_key.revoked_at is not None
-            or (api_key.expires_at is not None and api_key.expires_at <= now)
-        ):
+        is_expired = False
+        if api_key is not None and api_key.expires_at is not None:
+            expires_at = (
+                api_key.expires_at.replace(tzinfo=timezone.utc)
+                if api_key.expires_at.tzinfo is None
+                else api_key.expires_at
+            )
+            is_expired = expires_at <= now
+        if api_key is None or api_key.revoked_at is not None or is_expired:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid, expired, or revoked API key",

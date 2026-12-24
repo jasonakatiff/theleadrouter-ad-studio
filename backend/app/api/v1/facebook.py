@@ -22,10 +22,19 @@ from app.core.oauth_state import create_oauth_state, verify_oauth_state, set_oau
 from app.core.token_encryption import encrypt_token
 from app.services.meta_ads_oauth import build_oauth_url, exchange_code, list_ad_accounts, MetaOAuthError
 from sqlalchemy.orm import Session
-from app.services.campaign_validation import money_to_minor
+from app.services.campaign_validation import money_to_minor, currency_minor_unit_scale
 from app.services.meta_connection import resolve_meta_connection, personal_meta_connection
+from app.delivery.sync import revive_failed_syncs_for_user
+from facebook_business.exceptions import FacebookRequestError
 
 from app.delivery.budget import RequestDeferred, now_utc
+
+
+def _raise_if_meta_client_error(error):
+    if isinstance(error, FacebookRequestError):
+        http_status = error.http_status()
+        if isinstance(http_status, int) and 400 <= http_status < 500:
+            raise HTTPException(status_code=400, detail=sanitize_meta_error(error))
 
 router = APIRouter()
 
@@ -158,6 +167,11 @@ async def meta_oauth_callback(
         connection.encrypted_access_token = encrypted_token
         connection.access_token_expires_at = expires_at
         connection.is_active = not select_required
+    revive_failed_syncs_for_user(
+        db,
+        user_id,
+        [str(account.get("id") or "") for account in accounts if account.get("id")],
+    )
     db.commit()
 
     redirect = RedirectResponse(
@@ -216,6 +230,7 @@ def select_meta_connection(
         {MetaAdsConnection.is_active: False}, synchronize_session="fetch"
     )
     connection.is_active = True
+    revive_failed_syncs_for_user(db, current_user.id, [account_id])
     db.commit()
     return meta_connection_status(db, current_user)
 
@@ -266,6 +281,7 @@ def create_campaign(
         result = service.create_campaign(campaign, ad_account_id)
         return dict(result)
     except Exception as e:
+        _raise_if_meta_client_error(e)
         _raise_meta_error(e, "facebook.create_campaign", value_error_status=400)
 
 @router.get("/pixels")
@@ -319,6 +335,7 @@ def create_adset(
         result = service.create_adset(adset, ad_account_id)
         return dict(result)
     except Exception as e:
+        _raise_if_meta_client_error(e)
         _raise_meta_error(e, "facebook.create_adset", value_error_status=400)
 
 @router.post("/creatives")
@@ -417,9 +434,11 @@ def save_campaign_locally(
             return {"message": "Campaign already exists", "id": existing.id}
 
         # Handle daily_budget casting
+        currency = campaign_data.get('currency')
+        scale = currency_minor_unit_scale(currency)
         daily_budget = campaign_data.get('dailyBudget')
-        daily_budget_minor = money_to_minor(daily_budget) if daily_budget not in (None, '') else None
-        daily_budget = daily_budget_minor // 100 if daily_budget_minor is not None else None
+        daily_budget_minor = money_to_minor(daily_budget, currency=currency) if daily_budget not in (None, '') else None
+        daily_budget = daily_budget_minor // scale if daily_budget_minor is not None else None
 
         new_campaign = FacebookCampaign(
             created_by_id=current_user.id,
@@ -464,13 +483,15 @@ def save_adset_locally(
         # We assume campaign is already saved by the frontend calling /campaigns/save first
 
         # Handle numeric fields casting
+        currency = adset_data.get('currency')
+        scale = currency_minor_unit_scale(currency)
         daily_budget = adset_data.get('dailyBudget')
-        daily_budget_minor = money_to_minor(daily_budget) if daily_budget not in (None, '') else None
-        daily_budget = daily_budget_minor // 100 if daily_budget_minor is not None else None
+        daily_budget_minor = money_to_minor(daily_budget, currency=currency) if daily_budget not in (None, '') else None
+        daily_budget = daily_budget_minor // scale if daily_budget_minor is not None else None
 
         bid_amount = adset_data.get('bidAmount')
-        bid_amount_minor = money_to_minor(bid_amount) if bid_amount not in (None, '') else None
-        bid_amount = bid_amount_minor // 100 if bid_amount_minor is not None else None
+        bid_amount_minor = money_to_minor(bid_amount, currency=currency) if bid_amount not in (None, '') else None
+        bid_amount = bid_amount_minor // scale if bid_amount_minor is not None else None
 
         new_adset = FacebookAdSet(
             created_by_id=current_user.id,

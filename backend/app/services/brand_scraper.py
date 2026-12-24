@@ -14,6 +14,7 @@ from urllib.parse import urlparse, parse_qs
 from sqlalchemy.orm import Session
 from app.models import BrandScrape, BrandScrapedAd
 from app.core.config import settings
+from app.delivery.config import GRAPH_VERSION
 import uuid
 from app.telemetry.runtime import observe, emit, error_attributes
 
@@ -78,7 +79,7 @@ class BrandScraperService:
     def __init__(self, db: Session):
         self.db = db
         self.access_token = os.getenv("FACEBOOK_ADS_LIBRARY_TOKEN") or os.getenv("VITE_FACEBOOK_ACCESS_TOKEN")
-        self.base_url = "https://graph.facebook.com/v21.0/ads_archive"
+        self.base_url = f"https://graph.facebook.com/{GRAPH_VERSION}/ads_archive"
 
     @observe("research.brand_scrape", kind="job")
     async def scrape_brand(self, brand_scrape: BrandScrape) -> BrandScrape:
@@ -171,7 +172,6 @@ class BrandScraperService:
 
             while len(ads) < limit:
                 params = {
-                    "access_token": self.access_token,
                     "ad_active_status": active_status.upper(),  # ACTIVE | INACTIVE | ALL
                     "ad_reached_countries": country,
                     "limit": min(300, limit - len(ads)),
@@ -183,7 +183,11 @@ class BrandScraperService:
                     params["after"] = after_cursor
 
                 try:
-                    response = await client.get(self.base_url, params=params)
+                    response = await client.get(
+                        self.base_url,
+                        params=params,
+                        headers={"Authorization": f"Bearer {self.access_token}"},
+                    )
                     response.raise_for_status()
                     data = response.json()
 
