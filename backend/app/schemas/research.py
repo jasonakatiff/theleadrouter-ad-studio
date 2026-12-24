@@ -1,17 +1,17 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
 class AdSearchRequest(BaseModel):
-    query: str
-    platform: str = "facebook"
-    limit: int = 10
-    country: str = "US"
-    offset: int = 0  # Pagination: controls scroll depth
-    exclude_ids: List[str] = []  # IDs to skip (already fetched)
-    negative_keywords: List[str] = []  # Keywords to exclude from results
-    vertical_id: Optional[str] = None  # Vertical category ID
-    search_type: str = "one_time"  # one_time, scheduled_daily, scheduled_weekly
+    query: str = Field(min_length=1, max_length=200)
+    platform: str = Field(default="facebook", min_length=1, max_length=32)
+    limit: int = Field(default=10, ge=1, le=100)
+    country: str = Field(default="US", min_length=2, max_length=8)
+    offset: int = Field(default=0, ge=0, le=20)  # Pagination: controls scroll depth
+    exclude_ids: List[str] = Field(default_factory=list, max_length=500)  # IDs to skip (already fetched)
+    negative_keywords: List[str] = Field(default_factory=list, max_length=100)  # Keywords to exclude from results
+    vertical_id: Optional[str] = Field(default=None, max_length=128)  # Vertical category ID
+    search_type: str = Field(default="one_time", max_length=32)  # one_time, scheduled_daily, scheduled_weekly
     schedule_config: Optional[Dict[str, Any]] = None  # Cron schedule configuration
 
 class ScrapedAdBase(BaseModel):
@@ -66,8 +66,8 @@ class SavedSearchResponse(SavedSearchBase):
 
 # Brand Scrapes schemas
 class BrandScrapeCreate(BaseModel):
-    brand_name: str  # User-defined name, also R2 folder name
-    page_url: str  # Facebook Ads Library URL with view_all_page_id
+    brand_name: str = Field(min_length=1, max_length=120)  # User-defined name, also R2 folder name
+    page_url: str = Field(min_length=1, max_length=1000)  # Facebook Ads Library URL with view_all_page_id
 
 
 class BrandScrapedAdResponse(BaseModel):

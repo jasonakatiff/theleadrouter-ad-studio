@@ -245,6 +245,12 @@ async def campaigns(date_preset: str = "last_30d", db: Session = Depends(get_db)
 @router.post("/campaigns", status_code=status.HTTP_201_CREATED)
 async def create_campaign(body: CreateCampaignRequest, db: Session = Depends(get_db), current_user: User = Depends(require_permission("campaigns:write"))):
     _require_confirmed(body.confirm)
+    max_daily_budget = settings.MAX_DAILY_BUDGET_CENTS / 100.0
+    if max_daily_budget > 0 and body.daily_budget > max_daily_budget:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Daily budget ({body.daily_budget}) exceeds server maximum ({max_daily_budget:.2f}).",
+        )
     connection = _active_connection(db, current_user.id)
     _require_configured()
     try:
@@ -572,6 +578,7 @@ async def update_campaign_budget(
         previous_budget_minor=previous_budget_minor,
         min_daily_budget_minor=None,
         confirm_large_delta=body.confirm_large_delta,
+        max_daily_budget_minor=settings.MAX_DAILY_BUDGET_CENTS,
     )
 
     intent = begin_mutation_intent(

@@ -40,9 +40,11 @@ from app.delivery.mutations import (
     validate_budget_guardrails,
     validate_numeric_id,
     verify_meta_account_access,
+    verify_meta_account_access_for_enqueue,
     verify_meta_object_account,
     verify_meta_object_type,
 )
+from app.core.config import settings
 from app.delivery.provider import DeliveryProvider, ProviderError, matches_job
 from app.delivery.queue import enqueue, get_settings, persist_ad, utcnow, worker_session
 from app.delivery.schemas import (
@@ -274,6 +276,7 @@ def launch(
     adset = db.get(FacebookAdSet, data.local_adset_id)
     if not adset or not adset.fb_adset_id:
         problem(422, "ADSET_REQUIRED", "Save the Facebook ad set before queueing ads")
+    account_id = verify_meta_account_access_for_enqueue(db, user, data.account_id)
     from app.creatives.models import CreativeAsset
     from app.creatives.service import lock_asset, snapshot
 
@@ -295,7 +298,7 @@ def launch(
                         db,
                         user.id,
                         data.request_key,
-                        data.account_id,
+                        account_id,
                         "launch",
                         payload,
                     )
@@ -332,7 +335,7 @@ def launch(
     payload["thumbnail_url"] = asset.thumbnail_url
     payload["creative_snapshot"] = snapshot(asset)
     try:
-        job = enqueue(db, user.id, data.request_key, data.account_id, "launch", payload)
+        job = enqueue(db, user.id, data.request_key, account_id, "launch", payload)
     except ValueError as error:
         db.rollback()
         problem(409, "SUBMISSION_CONFLICT", str(error))
@@ -1137,6 +1140,7 @@ def _mutate_meta_budget(
         previous_budget_minor=previous_budget,
         min_daily_budget_minor=min_daily_budget,
         confirm_large_delta=data.confirm_large_delta,
+        max_daily_budget_minor=settings.MAX_DAILY_BUDGET_CENTS,
     )
 
     intent = begin_mutation_intent(

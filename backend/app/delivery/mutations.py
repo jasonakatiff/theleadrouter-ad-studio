@@ -468,7 +468,18 @@ def validate_budget_guardrails(
     previous_budget_minor: Optional[int],
     min_daily_budget_minor: Optional[int],
     confirm_large_delta: bool,
+    max_daily_budget_minor: Optional[int] = None,
 ) -> None:
+    if (
+        max_daily_budget_minor is not None
+        and max_daily_budget_minor > 0
+        and new_budget_minor > max_daily_budget_minor
+    ):
+        mutation_problem(
+            422,
+            "BUDGET_EXCEEDS_CEILING",
+            f"Daily budget ({new_budget_minor}) exceeds server maximum ({max_daily_budget_minor})",
+        )
     if (
         min_daily_budget_minor is not None
         and min_daily_budget_minor > 0
@@ -544,30 +555,33 @@ def verify_meta_account_access(
     provider: Any,
 ) -> str:
     normalized = normalize_meta_account_id(account_id)
-    owned_rows = db.scalars(
-        select(MetaAdsConnection).where(MetaAdsConnection.user_id == user.id)
-    ).all()
-    active_personal = next((row for row in owned_rows if row.is_active), None)
-    if active_personal is not None:
-        owned_ids = {
-            row.ad_account_id
-            if row.ad_account_id.startswith("act_")
-            else f"act_{row.ad_account_id}"
-            for row in owned_rows
-            if row.ad_account_id
-        }
-        if normalized not in owned_ids:
-            mutation_problem(
-                404, "NOT_FOUND", "Meta ad account not found or inaccessible"
-            )
-        return normalized
+    user_id = getattr(user, "id", None)
+    if isinstance(db, Session) and isinstance(user_id, str) and user_id:
+        owned_rows = db.scalars(
+            select(MetaAdsConnection).where(MetaAdsConnection.user_id == user_id)
+        ).all()
+        active_personal = next((row for row in owned_rows if row.is_active), None)
+        if active_personal is not None:
+            owned_ids = {
+                row.ad_account_id
+                if row.ad_account_id.startswith("act_")
+                else f"act_{row.ad_account_id}"
+                for row in owned_rows
+                if row.ad_account_id
+            }
+            if normalized not in owned_ids:
+                mutation_problem(
+                    404, "NOT_FOUND", "Meta ad account not found or inaccessible"
+                )
+            return normalized
 
     provider_account = getattr(provider, "ad_account_id", None)
-    if provider_account:
+    if isinstance(provider_account, str) and provider_account.strip():
+        cleaned_account = provider_account.strip()
         pinned = (
-            provider_account
-            if provider_account.startswith("act_")
-            else f"act_{provider_account}"
+            cleaned_account
+            if cleaned_account.startswith("act_")
+            else f"act_{cleaned_account}"
         )
         if normalized != pinned:
             mutation_problem(
@@ -575,7 +589,13 @@ def verify_meta_account_access(
             )
         return normalized
 
-    if hasattr(provider, "get_ad_accounts"):
+    if provider is not None and callable(getattr(provider, "get_ad_accounts", None)):
+        from app.services.facebook_service import FacebookService
+
+        if isinstance(provider, FacebookService):
+            token = getattr(provider, "access_token", None)
+            if not (isinstance(token, str) and token.strip()):
+                return normalized
         try:
             accounts = provider.get_ad_accounts()
         except Exception:
@@ -584,14 +604,44 @@ def verify_meta_account_access(
                 "FACEBOOK_READ_FAILED",
                 "Could not verify Meta ad account access",
             )
-        accessible_ids = {
-            str(item.get("id"))
-            if str(item.get("id", "")).startswith("act_")
-            else f"act_{item.get('id')}"
-            for item in (accounts or [])
-            if isinstance(item, dict) and item.get("id")
-        }
-        if normalized not in accessible_ids:
+        if isinstance(accounts, (list, tuple, set)):
+            accessible_ids = {
+                str(item.get("id"))
+                if str(item.get("id", "")).startswith("act_")
+                else f"act_{item.get('id')}"
+                for item in accounts
+                if isinstance(item, dict) and item.get("id")
+            }
+            if normalized not in accessible_ids:
+                mutation_problem(
+                    404, "NOT_FOUND", "Meta ad account not found or inaccessible"
+                )
+    return normalized
+
+
+def verify_meta_account_access_for_enqueue(
+    db: Session,
+    user: User,
+    account_id: str,
+) -> str:
+    """Enforce Meta ad account ownership/pinning at enqueue time without requiring live Meta Graph calls."""
+    normalized = normalize_meta_account_id(account_id)
+    user_id = getattr(user, "id", None)
+    if not (isinstance(db, Session) and isinstance(user_id, str) and user_id):
+        return normalized
+
+    owned_rows = db.scalars(
+        select(MetaAdsConnection).where(MetaAdsConnection.user_id == user_id)
+    ).all()
+    if any(row.is_active for row in owned_rows):
+        return verify_meta_account_access(db, user, normalized, provider=None)
+
+    from app.services.meta_connection import resolve_meta_connection
+
+    public, _token = resolve_meta_connection(db, user_id)
+    pinned = public.get("ad_account_id") if isinstance(public, dict) else None
+    if public.get("connected") and isinstance(pinned, str) and pinned.strip():
+        if normalized != normalize_meta_account_id(pinned):
             mutation_problem(
                 404, "NOT_FOUND", "Meta ad account not found or inaccessible"
             )

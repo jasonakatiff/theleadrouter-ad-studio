@@ -3,7 +3,12 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
 from app.database import get_db
-from app.core.rate_limit import limiter
+from app.core.rate_limit import (
+    check_login_account_rate_limit,
+    clear_failed_logins,
+    limiter,
+    record_failed_login,
+)
 from app.models import User, RefreshToken, Role
 from app.core.security import (
     verify_password,
@@ -77,9 +82,11 @@ async def login(
     db: Session = Depends(get_db)
 ):
     """Login and get access and refresh tokens (OAuth2 form)"""
+    check_login_account_rate_limit(username)
     user = db.query(User).filter(User.email == username).first()
 
     if not user or not verify_password(password, user.hashed_password):
+        record_failed_login(username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -87,10 +94,13 @@ async def login(
         )
 
     if not user.is_active:
+        record_failed_login(username)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is disabled"
         )
+
+    clear_failed_logins(username)
 
     # Create tokens
     access_token = create_access_token(data={"sub": user.id})
@@ -115,9 +125,11 @@ async def login(
 @limiter.limit("5/minute")
 async def login_json(request: Request, user_data: UserLogin, db: Session = Depends(get_db)):
     """Login with JSON body and get access and refresh tokens"""
+    check_login_account_rate_limit(user_data.email)
     user = db.query(User).filter(User.email == user_data.email).first()
 
     if not user or not verify_password(user_data.password, user.hashed_password):
+        record_failed_login(user_data.email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -125,10 +137,13 @@ async def login_json(request: Request, user_data: UserLogin, db: Session = Depen
         )
 
     if not user.is_active:
+        record_failed_login(user_data.email)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is disabled"
         )
+
+    clear_failed_logins(user_data.email)
 
     # Create tokens
     access_token = create_access_token(data={"sub": user.id})
