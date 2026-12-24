@@ -14,6 +14,8 @@ from app.core.config import settings
 from app.core.deps import bearer_scheme, get_current_active_user, get_current_user
 from app.database import get_db
 
+from app.services.knowledge_hub import knowledge_hub
+
 router = APIRouter()
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 
@@ -39,6 +41,11 @@ async def _require_docs_access(
 
 def available_docs():
     return {path.stem: path for path in sorted(DOCS.glob("*.md"))}
+
+
+@router.get("/knowledge-hub", summary="theLeadRouter Blog & Labs playbooks")
+def read_knowledge_hub():
+    return {"data": knowledge_hub().snapshot()}
 
 
 @router.get("/docs", dependencies=[Depends(_require_docs_access)])

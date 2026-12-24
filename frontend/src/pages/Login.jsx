@@ -6,6 +6,7 @@ import { Eye, EyeOff, ArrowRight, Loader2 } from 'lucide-react';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { BrandMark } from '../components/BrandMark';
 import { PoweredBy } from '../components/PoweredBy';
+import { KnowledgeHubTeaser } from '../components/KnowledgeHubTeaser';
 
 export default function Login() {
     const [email, setEmail] = useState('');
@@ -36,16 +37,18 @@ export default function Login() {
                 <BrandMark />
                 <div className="login-statement">
                     <p className="studio-eyebrow">
-                        Ideas into creative. Creative into campaigns.
+                        Open-source workspace for AI media teams
                     </p>
                     <h2>
-                        Your next campaign,
+                        Agents and humans
                         <br />
-                        <span>from one workspace.</span>
+                        <span>launch and optimize ads together.</span>
                     </h2>
                     <p className="studio-description max-w-sm mt-6">
-                        Explore what’s working, create your next ad, and bring
-                        every detail together before you launch.
+                        Never let agents touch your ads directly. Ad networks
+                        are starting to ban it, and one agent that ignores API
+                        limits can get your API access shut off. Here they work
+                        through scoped keys, paced requests and guardrails.
                     </p>
                     <div className="login-steps">
                         <span>
@@ -57,7 +60,11 @@ export default function Login() {
                         <span>
                             <b className="workflow-index">03</b>Launch
                         </span>
+                        <span>
+                            <b className="workflow-index">04</b>Analyze
+                        </span>
                     </div>
+                    <KnowledgeHubTeaser />
                 </div>
                 <PoweredBy className="login-footer" />
             </aside>

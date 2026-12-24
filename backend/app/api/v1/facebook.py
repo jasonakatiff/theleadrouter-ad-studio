@@ -1,5 +1,6 @@
 from app.telemetry.runtime import capture_exception
 from datetime import datetime, timedelta, timezone
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, Header, Query
 from fastapi.responses import RedirectResponse
@@ -698,18 +699,37 @@ def search_locations(
 
 
 @router.get('/custom-audiences')
-def read_custom_audiences(ad_account_id: str, service: FacebookService = Depends(get_facebook_service), current_user: User = Depends(get_current_active_user)):
+def read_custom_audiences(
+    ad_account_id: str,
+    refresh: bool = False,
+    service: FacebookService = Depends(get_facebook_service),
+    current_user: User = Depends(get_current_active_user),
+):
     try:
-        return service.get_custom_audiences(ad_account_id)
+        return service.get_custom_audiences(ad_account_id, force_refresh=refresh)
     except Exception as error:
+        raise_if_budget_busy(error)
         capture_exception(error, "facebook.read_custom_audiences")
         raise HTTPException(status_code=502, detail=str(error))
 
 
 @router.get('/instagram-accounts')
-def read_instagram_accounts(ad_account_id: str, service: FacebookService = Depends(get_facebook_service), current_user: User = Depends(get_current_active_user)):
+def read_instagram_accounts(
+    ad_account_id: str,
+    page_id: Optional[str] = None,
+    refresh: bool = False,
+    service: FacebookService = Depends(get_facebook_service),
+    current_user: User = Depends(get_current_active_user),
+):
+    if page_id is not None and not re.fullmatch(r"[0-9]+", page_id):
+        raise HTTPException(status_code=422, detail="Facebook page ID must contain only digits")
     try:
-        return service.get_instagram_accounts(ad_account_id)
+        return service.get_instagram_accounts(
+            ad_account_id,
+            page_id=page_id,
+            force_refresh=refresh,
+        )
     except Exception as error:
+        raise_if_budget_busy(error)
         capture_exception(error, "facebook.read_instagram_accounts")
         raise HTTPException(status_code=502, detail=str(error))

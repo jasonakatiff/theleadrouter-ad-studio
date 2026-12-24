@@ -76,7 +76,20 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
-    if request.url.path not in {"/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"}:
+    if request.url.path.startswith("/uploads/"):
+        response.headers["Content-Security-Policy"] = (
+            "sandbox; "
+            "default-src 'none'; "
+            "img-src data: https: http:; "
+            "media-src https: http:; "
+            "style-src 'unsafe-inline'; "
+            "script-src 'none'; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'none'; "
+            "form-action 'none'"
+        )
+    elif request.url.path not in {"/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"}:
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self'; "

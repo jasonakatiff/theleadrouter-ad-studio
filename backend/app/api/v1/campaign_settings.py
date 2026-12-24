@@ -487,7 +487,9 @@ def preflight(
         instagram_id = creative.get("instagramId")
         if instagram_id and instagram_id not in {
             row["id"]
-            for row in service.get_instagram_accounts(payload.ad_account_id)
+            for row in service.get_instagram_accounts(
+                payload.ad_account_id, page_id=page_id
+            )
         }:
             raise CampaignValidationError(
                 "Select an accessible Instagram account, or leave it on the Facebook Page identity."
