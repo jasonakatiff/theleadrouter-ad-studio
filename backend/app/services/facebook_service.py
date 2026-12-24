@@ -63,7 +63,7 @@ def sanitize_meta_error(
         if safe_msg:
             return redact_meta_secrets(safe_msg)
         return default_message
-    if isinstance(exc, ValueError):
+    if isinstance(exc, (ValueError, FacebookConnectionError)):
         return redact_meta_secrets(str(exc))
     raw = str(exc)
     if "No Ad Account ID provided" in raw:
