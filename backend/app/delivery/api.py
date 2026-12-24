@@ -640,19 +640,21 @@ def syncs(
         **docs.NOT_FOUND,
         **docs.CONFLICT,
     },
-    description="Admin only. No body. Request a refresh/restart. Active, already-due or recently fresh "
+    description="Admin or sync owner. No body. Request a refresh/restart. Active, already-due or recently fresh "
     "work returns coalesced=true with its current status. Otherwise reset the failure "
     "counter/deadline and return idle/coalesced=false. Failed report staging is cleared. "
     "Does not synchronously fetch data or enable disabled imports. Repair access first.",
 )
 def restart_sync(
     sync_id: str,
-    user: User = Depends(require_role("admin")),
+    user: User = Depends(get_current_active_user),
     lookup: Session = Depends(get_db),
 ):
     existing = lookup.get(DeliverySync, sync_id)
     if not existing:
         problem(404, "NOT_FOUND", "Import not found")
+    if not user.has_role("admin") and existing.owner_id != user.id:
+        problem(403, "FORBIDDEN", "Only an administrator or the sync owner can restart this import")
     with worker_session(engine, "sync") as db:
         if db is None:
             return {"id": sync_id, "status": existing.status, "coalesced": True}

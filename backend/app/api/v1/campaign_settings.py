@@ -322,7 +322,9 @@ def _validate_new_adset(raw_adset, campaign, account):
             bidAmount=campaign.get("bidAmount"),
         )
     adset_review = adset_params(
-        {**adset, "status": "PAUSED"}, account.get("timezone_name")
+        {**adset, "status": "PAUSED"},
+        account.get("timezone_name"),
+        currency=account.get("currency"),
     )
     minimum = int(account.get("min_daily_budget") or 1)
     if adset_review.get("daily_budget", minimum) < minimum:
@@ -403,7 +405,10 @@ def preflight(
         else:
             if not campaign.get("name", "").strip():
                 raise CampaignValidationError("Campaign Name is required.")
-            campaign_review = campaign_params({**campaign, "status": "PAUSED"})
+            campaign_review = campaign_params(
+                {**campaign, "status": "PAUSED"},
+                currency=account.get("currency"),
+            )
             if campaign_review.get(
                 "daily_budget", int(account.get("min_daily_budget") or 1)
             ) < int(account.get("min_daily_budget") or 1):

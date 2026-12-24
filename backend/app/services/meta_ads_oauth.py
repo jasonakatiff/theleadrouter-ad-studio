@@ -3,8 +3,9 @@ from urllib.parse import urlencode
 
 import httpx
 
+from app.delivery.config import GRAPH_VERSION
 
-META_API_VERSION = "v25.0"
+META_API_VERSION = GRAPH_VERSION
 META_AUTH_URL = f"https://www.facebook.com/{META_API_VERSION}/dialog/oauth"
 META_GRAPH_URL = f"https://graph.facebook.com/{META_API_VERSION}"
 META_SCOPES = [

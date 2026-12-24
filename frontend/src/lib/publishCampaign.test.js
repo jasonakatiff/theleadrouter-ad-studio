@@ -123,3 +123,40 @@ it('creates multiple ad sets and queues ads with each group copy and budget over
  expect(progress.adsetIds).toEqual(['fb-adset-1', 'fb-adset-2']);
  expect(progress.complete).toBe(true);
 });
+
+it('clears uncertain lock on definite 400/429 rejection so draft can be retried', async () => {
+ const state = draft();
+ state.publishProgress = null;
+ const onCheckpoint = vi.fn((progress) => {
+  state.publishProgress = progress;
+ });
+ const busyError = new Error('Facebook request budget is busy');
+ busyError.status = 429;
+ busyError.code = 'REQUEST_BUDGET_BUSY';
+ createFacebookCampaign.mockRejectedValueOnce(busyError);
+
+ await expect(publishCampaign(state, onCheckpoint, vi.fn())).rejects.toThrow(
+  'Facebook request budget is busy',
+ );
+ expect(state.publishProgress.uncertain).toBeNull();
+
+ createFacebookCampaign.mockResolvedValueOnce('fb-camp-recovered');
+ createFacebookAdSet.mockResolvedValueOnce('fb-adset-recovered');
+ facebookRequest.mockResolvedValue({ ok: true });
+ await publishCampaign(state, onCheckpoint, vi.fn());
+ expect(state.publishProgress.complete).toBe(true);
+});
+
+it('keeps uncertain lock on 500 or reconciliation conflict errors', async () => {
+ const state = draft();
+ state.publishProgress = null;
+ const onCheckpoint = vi.fn((progress) => {
+  state.publishProgress = progress;
+ });
+ const serverError = new Error('Server failure');
+ serverError.status = 500;
+ createFacebookCampaign.mockRejectedValueOnce(serverError);
+
+ await expect(publishCampaign(state, onCheckpoint, vi.fn())).rejects.toThrow('Server failure');
+ expect(state.publishProgress.uncertain).toBe('Create campaign');
+});
