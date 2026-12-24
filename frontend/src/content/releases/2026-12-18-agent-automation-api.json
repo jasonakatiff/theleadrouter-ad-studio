@@ -1,0 +1,32 @@
+{
+  "id": "2026-12-18-agent-automation-api",
+  "date": "2026-12-18",
+  "category": "new",
+  "title": "Agent Automation API for guarded AI-driven ad workflows",
+  "description": "Let Claude Code and autonomous marketing agents create creatives, tag hooks, and queue paused ads through scoped API keys without raw ad-account access.",
+  "details": [
+    "Issue workspace-scoped API keys with replay protection and audit visibility from Settings → API Keys.",
+    "Route agent-created ads through the Posting Queue as paused drafts so human buyers stay in control of spend.",
+    "Analyze winning hook tags and visual patterns across comparable ad sets in Creative Analytics."
+  ],
+  "highlight": true,
+  "audiences": [
+    "admin",
+    "editor"
+  ],
+  "videoId": "welcome-03-creative-analytics-and-ai-agents",
+  "primaryLink": {
+    "label": "Open API Keys",
+    "href": "/settings/api-keys"
+  },
+  "links": [
+    {
+      "label": "Manage API Keys",
+      "href": "/settings/api-keys"
+    },
+    {
+      "label": "Open Posting Queue",
+      "href": "/posting-queue"
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "id": "release-knowledge-hub-and-whats-new",
+  "series": "feature",
+  "format": "landscape",
+  "topic": "onboarding",
+  "title": "New: Knowledge Hub Playbooks & In-App Release Updates",
+  "youtubeTitle": "Knowledge Hub Playbooks & In-App Release Updates | Ad Studio Feature Release",
+  "youtubeHashtags": [
+    "#AdStudio",
+    "#MediaBuying",
+    "#AIMarketingAgents"
+  ],
+  "thumbnailHook": {
+    "badge": "FEATURE RELEASE · NEW",
+    "headline": "Knowledge Hub",
+    "highlight": "& Release Popups.",
+    "subheadline": "Operator playbooks, corner release videos, and searchable release notes",
+    "previewBeatIndex": 1
+  },
+  "summary": "Explore two new Ad Studio additions: the Knowledge Hub packed with media-buying and AI automation playbooks, plus floating bottom-right release cards and a dedicated What's New timeline so your team sees every new feature with a short walkthrough video.",
+  "whyUseIt": "Your team stays up to date on every shipped workflow right inside the workspace with playable release videos, while tapping into battle-tested operator playbooks without leaving Ad Studio.",
+  "whereToUseIt": "Corner release popup on your workspace, Sidebar → Knowledge Hub, and Sidebar → What's New.",
+  "useCases": [
+    "Catch up on newly shipped Ad Studio features in under a minute from the floating corner release card",
+    "Browse media-buying, tracking, and AI automation playbooks inside Knowledge Hub filtered by topic",
+    "Filter past updates on What's New by category or With video and jump straight to any feature"
+  ],
+  "searchQuestions": [
+    "Where do I find new feature releases and walkthrough videos in Ad Studio?",
+    "How do I browse media buying and AI marketing playbooks in Ad Studio Knowledge Hub?",
+    "How does the in-app What's New release popup work in Ad Studio?"
+  ],
+  "tags": [
+    "theleadrouter ad studio",
+    "ad studio knowledge hub",
+    "media buying playbooks",
+    "ai marketing agents",
+    "creative analytics software",
+    "facebook ad automation",
+    "product release notes",
+    "self hosted ad studio"
+  ],
+  "transcriptExcerpt": "Whenever we ship a new feature in Ad Studio, a compact release card now appears in the bottom-right corner — so your team can watch a quick walkthrough inline, step through recent updates, or jump straight into release notes. Also new in your sidebar is the Knowledge Hub — bringing operator playbooks for media buying, tracking, and AI automation directly into Ad Studio with one-click topic filters. And anytime you want to catch up later, open What's New from the sidebar to filter updates with video, expand full release notes, and jump right into each new workflow. Install, connect, and let your buyers and AI agents scale side by side. For operators, by operators. We got you.",
+  "durationSec": 46,
+  "chapters": [
+    {
+      "timeSec": 0,
+      "endSec": 16,
+      "label": "Corner Feature Release Card"
+    },
+    {
+      "timeSec": 16,
+      "endSec": 27,
+      "label": "Knowledge Hub Playbooks"
+    },
+    {
+      "timeSec": 27,
+      "endSec": 46,
+      "label": "What's New Timeline"
+    }
+  ],
+  "videoUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/video.mp4",
+  "posterUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/poster.jpg",
+  "captionsUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/captions.vtt",
+  "localCaptionsPath": "/videos/release-knowledge-hub-and-whats-new.vtt",
+  "thumbnailUrl": "https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v1/thumb-1280x720.jpg",
+  "r2Version": 1,
+  "youtubeVideoId": null,
+  "youtubeUrl": null,
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "docAnchors": [
+    "getting-started"
+  ],
+  "recordedAt": "2026-12-24T22:51:19.919Z",
+  "narrationHash": "d44a41412a25bd1f0e15c8b8b9fd719ce2a7fc0ed39d7435264a30aa27bb8ca0",
+  "storyboardHash": "22cf5cc9038c7590bf32fdf309d8d2f521db6a9d4845e19a5340d76eda38eaaf",
+  "visitedRoutes": [
+    "/",
+    "/knowledge-hub",
+    "/whats-new"
+  ],
+  "scriptPath": "scripts/videos/storyboards/release-knowledge-hub-and-whats-new.json"
+}

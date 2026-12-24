@@ -178,8 +178,21 @@ select[aria-invalid="true"] {
     opacity: 1;
   }
 }
+@keyframes slide-up-sm {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
 .animate-slide-in {
   animation: slide-in 160ms ease-out;
+}
+.animate-slide-up-sm {
+  animation: slide-up-sm 180ms ease-out;
 }
 dialog:modal {
   overscroll-behavior: contain;

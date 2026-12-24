@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Play, X } from 'lucide-react';
-import { WalkthroughVideoCard, formatVideoTimestamp } from './WalkthroughVideoCard';
+import { WalkthroughVideoCard } from './WalkthroughVideoCard';
+import { formatVideoTimestamp } from './formatVideoTimestamp';
 
 /**
  * Compact horizontal walkthrough strip for Setup Wizard and Workspace Dashboard.

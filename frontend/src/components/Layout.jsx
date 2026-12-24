@@ -20,6 +20,7 @@ import {
     Puzzle,
     GitBranch,
     GraduationCap,
+    Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -29,6 +30,8 @@ import { PoweredBy } from './PoweredBy';
 import { APP_NAME } from '../lib/branding';
 import { TelemetryFeedback } from './TelemetryFeedback';
 import { DeliveryNotifications } from './DeliveryNotifications';
+import { WhatsNewPopup } from '../features/whats-new/WhatsNewPopup';
+import { useWhatsNewUnread } from '../features/whats-new/useWhatsNewUnread';
 
 const sections = [
     {
@@ -106,6 +109,7 @@ const routeLabels = {
     '/settings/leadrouter': 'LeadRouter',
     '/settings/api-keys': 'API Keys',
     '/help': 'Help & API Docs',
+    '/whats-new': "What's New",
     '/telemetry': 'Telemetry',
     '/themes': 'Themes',
     '/plugins': 'Plugins',
@@ -123,6 +127,7 @@ export default function Layout() {
     const navigate = useNavigate();
     const { user, logout, hasRole } = useAuth();
     const { showSuccess, showError } = useToast();
+    const { unread: hasUnreadReleases } = useWhatsNewUnread();
     const [expandedMenus, setExpandedMenus] = useState({});
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -197,14 +202,19 @@ export default function Layout() {
                         }));
                 }}
                 aria-current={active ? 'page' : undefined}
-                aria-label={item.label}
+                aria-label={item.badge ? `${item.label} (${item.badge})` : item.label}
                 title={collapsed ? item.label : undefined}
                 className={`nav-link ${active ? 'is-active' : ''}`}
             >
                 {Icon && (
                     <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
                 )}
-                {!collapsed && <span>{item.label}</span>}
+                {!collapsed && <span className="truncate">{item.label}</span>}
+                {!collapsed && item.badge && (
+                    <span className="ml-auto inline-flex items-center rounded-full bg-success-soft border border-success-line px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-success leading-none">
+                        {item.badge}
+                    </span>
+                )}
             </Link>
         );
     };
@@ -351,6 +361,12 @@ export default function Layout() {
                         path: '/themes',
                     })}
                     {navLink({
+                        icon: Sparkles,
+                        label: "What's New",
+                        path: '/whats-new',
+                        badge: hasUnreadReleases ? 'New' : undefined,
+                    })}
+                    {navLink({
                         icon: BookOpen,
                         label: 'Help & API Docs',
                         path: '/help',
@@ -435,6 +451,7 @@ export default function Layout() {
                     className="workspace-content"
                 >
                     <Outlet />
+                    <WhatsNewPopup />
                     <TelemetryFeedback />
                     <footer className="workspace-footer">
                         <PoweredBy />

@@ -1,0 +1,29 @@
+{
+  "id": "2026-12-19-welcome-walkthrough-videos",
+  "date": "2026-12-19",
+  "category": "new",
+  "title": "Quick-start walkthrough videos inside Setup, Dashboard, and Help",
+  "description": "Watch guided walkthroughs with synced captions and clickable chapters right from Setup, Dashboard, or Help & API Docs.",
+  "details": [
+    "Launch quick-start episodes from the Setup Wizard and Workspace Dashboard in an instant modal video player.",
+    "Jump straight to any workflow step with clickable chapter chips and built-in English captions.",
+    "Browse the full walkthrough library anytime under Help & API Docs."
+  ],
+  "highlight": true,
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "videoId": "welcome-01-how-ad-studio-works",
+  "primaryLink": {
+    "label": "Open Help & Walkthroughs",
+    "href": "/help#walkthrough-videos"
+  },
+  "links": [
+    {
+      "label": "Open Help & Walkthroughs",
+      "href": "/help#walkthrough-videos"
+    }
+  ]
+}

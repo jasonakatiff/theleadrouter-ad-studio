@@ -1,5 +1,19 @@
 # Changelog
 
+## Feature release video popups, What's New timeline, and walkthrough videos — unreleased
+
+New Ad Studio feature releases now announce themselves in a compact floating bottom-right card
+on the Dashboard with playable inline video previews, same-origin English WebVTT captions,
+one-click stepping through additional unread updates (`+N more since your last update`),
+and direct links into a dedicated **What's New** release notes page (`/whats-new`).
+
+The sidebar adds a **What's New** entry with a `New` pill badge until unread releases are
+viewed or dismissed. On `/whats-new`, operators can filter updates by **With video** or
+category (`New`, `Improved`, `Fixed`), expand release details, and watch chapter-enabled
+walkthrough videos. Setup, Dashboard, and Help & API Docs also include the quick-start
+walkthrough video library, backed by a repeatable Mike Mills (`eleven_v4`) + Screen Studio
+recording and Cloudflare R2 publishing workflow (`scripts/videos/`).
+
 ## Custom audience discovery and page-linked Instagram selection — unreleased
 
 Custom audience loading in Step 3 now avoids concurrent Meta budget collisions, caps heavy cursor

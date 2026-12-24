@@ -1,0 +1,29 @@
+{
+  "id": "2026-12-24-knowledge-hub-and-release-updates",
+  "date": "2026-12-24",
+  "category": "new",
+  "title": "Knowledge Hub playbooks & in-app feature release videos",
+  "description": "Browse media-buying and AI automation playbooks inside Knowledge Hub, and watch short release videos right from the corner update card or What's New.",
+  "details": [
+    "Play feature release videos directly inside the floating bottom-right corner card on your Dashboard or step through multiple unread updates in one click.",
+    "Open Knowledge Hub from the sidebar for operator playbooks filtered by Media Buying, Tracking, AI Automation, and more.",
+    "Visit What's New anytime to filter past updates with video, expand release notes, and jump straight into each workflow."
+  ],
+  "highlight": true,
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "videoId": "release-knowledge-hub-and-whats-new",
+  "primaryLink": {
+    "label": "Open Knowledge Hub",
+    "href": "/knowledge-hub"
+  },
+  "links": [
+    {
+      "label": "Open Knowledge Hub",
+      "href": "/knowledge-hub"
+    }
+  ]
+}

@@ -1,6 +1,23 @@
-import welcome01 from './welcome-01-how-ad-studio-works.json';
-import welcome02 from './welcome-02-first-run-setup-to-first-ad.json';
-import welcome03 from './welcome-03-creative-analytics-and-ai-agents.json';
+const videoModules = import.meta.glob('./*.json', { eager: true });
 
-export const WELCOME_VIDEOS = [welcome01, welcome02, welcome03];
-export const ALL_WALKTHROUGH_VIDEOS = WELCOME_VIDEOS;
+const rawVideos = Object.values(videoModules)
+    .map((mod) => mod?.default ?? mod)
+    .filter((entry) => entry && typeof entry.id === 'string');
+
+export const WELCOME_VIDEOS = rawVideos
+    .filter((entry) => entry.series === 'onboarding')
+    .sort((a, b) => (a.episode ?? 999) - (b.episode ?? 999) || a.id.localeCompare(b.id));
+
+export const FEATURE_RELEASE_VIDEOS = rawVideos
+    .filter((entry) => entry.series === 'feature')
+    .sort(
+        (a, b) =>
+            String(b.recordedAt ?? '').localeCompare(String(a.recordedAt ?? '')) ||
+            a.id.localeCompare(b.id),
+    );
+
+export const ALL_WALKTHROUGH_VIDEOS = [...WELCOME_VIDEOS, ...FEATURE_RELEASE_VIDEOS];
+
+export const VIDEOS_BY_ID = Object.fromEntries(
+    ALL_WALKTHROUGH_VIDEOS.map((entry) => [entry.id, entry]),
+);

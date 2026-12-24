@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-18-meta-audiences-and-instagram-discovery",
+  "date": "2026-12-18",
+  "category": "improved",
+  "title": "Reliable Meta Custom Audience discovery & Page Instagram identity",
+  "description": "Campaign setup now discovers custom audiences reliably across ad accounts and automatically includes the selected Facebook Page's connected Instagram account.",
+  "details": [
+    "Custom audiences load consistently inside Ad Set targeting without missing account-scoped lists.",
+    "Selecting a Facebook Page during ad creative setup automatically resolves its paired Instagram identity."
+  ],
+  "highlight": false,
+  "audiences": [
+    "admin",
+    "editor",
+    "viewer"
+  ],
+  "links": [
+    {
+      "label": "Open Facebook Campaigns",
+      "href": "/facebook-campaigns"
+    }
+  ]
+}

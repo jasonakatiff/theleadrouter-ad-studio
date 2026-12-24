@@ -1,17 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ExternalLink, Play } from 'lucide-react';
-
-export function formatVideoTimestamp(totalSeconds) {
-    const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
-    const hours = Math.floor(safe / 3600);
-    const minutes = Math.floor((safe % 3600) / 60);
-    const seconds = safe % 60;
-    if (hours > 0) {
-        return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    }
-    return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
+import { formatVideoTimestamp } from './formatVideoTimestamp';
 
 const TOPIC_LABELS = {
     onboarding: 'Welcome Walkthrough',
@@ -37,7 +27,10 @@ export function WalkthroughVideoCard({
     compact = false,
     initialSeekSec = null,
 }) {
-    const chapters = Array.isArray(video?.chapters) ? video.chapters : [];
+    const chapters = useMemo(
+        () => (Array.isArray(video?.chapters) ? video.chapters : []),
+        [video?.chapters],
+    );
     const useCases = Array.isArray(video?.useCases) ? video.useCases : [];
     const [activated, setActivated] = useState(initialSeekSec !== null);
     const [showContext, setShowContext] = useState(false);
@@ -117,8 +110,9 @@ export function WalkthroughVideoCard({
     const previewSrc = video.thumbnailUrl || video.posterUrl;
     const captionTrackSrc = video.localCaptionsPath || `/videos/${video.id}.vtt`;
     const badgeLabel =
-        TOPIC_LABELS[video.topic] ||
-        (video.series === 'onboarding' ? 'Welcome Walkthrough' : 'Feature Walkthrough');
+        video.series === 'feature'
+            ? 'Feature Release'
+            : TOPIC_LABELS[video.topic] || 'Welcome Walkthrough';
     const hasWhyWhere = Boolean(video.whyUseIt || video.whereToUseIt || useCases.length > 0);
 
     return (
@@ -135,6 +129,7 @@ export function WalkthroughVideoCard({
                             poster={previewSrc}
                             width={1280}
                             height={720}
+                            loading={initialSeekSec === null ? 'lazy' : undefined}
                             controls
                             autoPlay
                             playsInline

@@ -14,6 +14,15 @@ export function TelemetryFeedback() {
         reportBrowserEvent('browser.navigation', { page: location.pathname, message: 'Page opened' });
     }, [location.pathname]);
 
+    useEffect(() => {
+        return () => {
+            if (typeof document !== 'undefined') {
+                delete document.documentElement.dataset.feedbackOpen;
+                window.dispatchEvent(new Event('adstudio:overlay-change'));
+            }
+        };
+    }, []);
+
     const submit = async event => {
         event.preventDefault(); setBusy(true); setError(null); setReceipt(null);
         try {
@@ -25,7 +34,14 @@ export function TelemetryFeedback() {
         finally { setBusy(false); }
     };
     return <details className="fixed bottom-4 right-4 z-40 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-panel shadow-lg" onToggle={event => {
-        if (event.currentTarget.open) setContext(getDebugContext());
+        const isOpen = event.currentTarget.open;
+        if (typeof document !== 'undefined') {
+            document.documentElement.dataset.feedbackOpen = isOpen ? 'true' : 'false';
+        }
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('adstudio:overlay-change'));
+        }
+        if (isOpen) setContext(getDebugContext());
     }}>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-foreground">Send feedback</summary>
         <form className="w-80 max-w-full p-4 pt-0 space-y-3" onSubmit={submit}>
