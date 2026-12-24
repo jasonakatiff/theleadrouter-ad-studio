@@ -1,5 +1,15 @@
 # Changelog
 
+## Security and Meta integration P1 hardening — unreleased
+
+- Stop sending Meta Ad Library tokens in query parameters and stop printing raw HTTP exception URLs to server logs.
+- Enforce API key expiry dates and active-owner checks on legacy bot API keys.
+- Use currency-aware minor-unit scaling on both backend and frontend so zero-decimal currencies (JPY, KRW, etc.) are not multiplied by 100.
+- Clear publish draft locks on definite 4xx/429 non-write rejections, map Meta 4xx create errors to HTTP 400, and parse structured API error details instead of `[object Object]`.
+- Unify Meta Graph API default versioning on `v25.0` across OAuth, Marketing API, and Ad Library scrapers.
+- Automatically revive failed Meta delivery syncs when a user reconnects or switches accounts, and allow sync owners to restart their own imports.
+- Fetch Meta Overview performance in one account-level insights query off the async event loop, and wait briefly on interactive concurrency limits instead of returning a 180-second retry delay.
+
 ## Custom audience discovery and page-linked Instagram selection — unreleased
 
 Custom audience loading in Step 3 now avoids concurrent Meta budget collisions, caps heavy cursor

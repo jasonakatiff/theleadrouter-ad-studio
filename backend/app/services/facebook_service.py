@@ -533,7 +533,12 @@ class FacebookService:
         return account.get_campaigns(fields=fields)
 
     def create_campaign(self, campaign_data, ad_account_id=None):
-        return self._get_account(ad_account_id).create_campaign(params=campaign_params(campaign_data))
+        currency = campaign_data.get('currency')
+        if not currency and (campaign_data.get('budgetType') or campaign_data.get('budget_type')) == 'CBO':
+            currency = self.get_account_details(ad_account_id).get('currency')
+        return self._get_account(ad_account_id).create_campaign(
+            params=campaign_params(campaign_data, currency=currency)
+        )
 
     def get_pixels(self, ad_account_id=None):
         """Fetch all pixels for the ad account."""
@@ -712,7 +717,11 @@ class FacebookService:
             if data['budgetType'] == 'CBO':
                 data['bidStrategy'] = campaign.get('bid_strategy') or 'LOWEST_COST_WITHOUT_CAP'
         details = self.get_account_details(ad_account_id)
-        params = adset_params(data, details.get('timezone_name'))
+        params = adset_params(
+            data,
+            details.get('timezone_name'),
+            currency=details.get('currency'),
+        )
         if 'daily_budget' in params and details.get('min_daily_budget') is None:
             raise ValueError('Ad account minimum daily budget is unavailable. Sync the ad account.')
         minimum = int(details.get('min_daily_budget') or 1)
@@ -997,6 +1006,53 @@ class FacebookService:
             'cpc': float(row.get('cpc', 0) or 0),
             'conversions': conversions,
         }
+
+    def get_campaign_insights_summary(self, ad_account_id=None, date_preset='last_30d'):
+        """Fetch campaign-level spend/impressions/clicks/conversions for the whole
+        ad account in a single paged insights query instead of one call per campaign."""
+        account = self._get_account(ad_account_id)
+        fields = [
+            'campaign_id',
+            'campaign_name',
+            'spend',
+            'impressions',
+            'clicks',
+            'actions',
+        ]
+        params = {
+            'level': 'campaign',
+            'date_preset': date_preset,
+            'limit': 200,
+        }
+        rows = self._collect_cursor(
+            account.get_insights(fields=fields, params=params),
+            max_items=500,
+            allow_partial=True,
+        )
+        results = []
+        for row in rows:
+            conversions = 0.0
+            for action in row.get('actions', []) or []:
+                if action.get('action_type') in (
+                    'offsite_conversion.fb_pixel_purchase',
+                    'purchase',
+                    'lead',
+                ):
+                    try:
+                        conversions += float(action.get('value', 0) or 0)
+                    except (TypeError, ValueError):
+                        pass
+            results.append(
+                {
+                    'campaign_id': str(row.get('campaign_id') or ''),
+                    'campaign_name': row.get('campaign_name') or str(row.get('campaign_id') or ''),
+                    'spend': float(row.get('spend', 0) or 0),
+                    'impressions': int(row.get('impressions', 0) or 0),
+                    'clicks': int(row.get('clicks', 0) or 0),
+                    'conversions': conversions,
+                }
+            )
+        return results
 
     def search_locations(self, query, location_type='city', limit=10, ad_account_id=None):
         """Search Meta's location catalog (GET /search?type=adgeolocation).

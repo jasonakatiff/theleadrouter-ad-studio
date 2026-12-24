@@ -9,6 +9,7 @@ import { validateLeadRouterSelection } from './leadrouter';
 import { isMultiGroupMode, resolveAdGroups } from './campaignWizard';
 
 const activeAccounts = new Set();
+const DEFINITE_NON_WRITE_STATUSES = new Set([400, 401, 403, 404, 422, 429]);
 
 export async function publishCampaign(state, onCheckpoint, onStatus, nativeApi = null) {
     const key = `breadwinner-publish:${state.selectedAdAccount.id}`;
@@ -90,7 +91,19 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
         // Persist intent before writing so a reload cannot silently repeat a request.
         progress.uncertain = operation;
         await checkpoint();
-        const result = await create();
+        let result;
+        try {
+            result = await create();
+        } catch (error) {
+            if (
+                DEFINITE_NON_WRITE_STATUSES.has(error?.status) &&
+                error?.code !== 'WRITE_NEEDS_RECONCILIATION'
+            ) {
+                progress.uncertain = null;
+                await checkpoint();
+            }
+            throw error;
+        }
         record(result);
         progress.uncertain = null;
         await checkpoint();
@@ -111,7 +124,13 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
         await facebookRequest('/campaigns/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...campaign, fbCampaignId: progress.campaignId }),
+            body: JSON.stringify({
+                ...campaign,
+                fbCampaignId: progress.campaignId,
+                ...(state.selectedAdAccount?.currency
+                    ? { currency: state.selectedAdAccount.currency }
+                    : {}),
+            }),
         });
         progress.campaignSaved = true;
         await checkpoint();
@@ -191,6 +210,9 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
                         ...groupAdset,
                         campaignId: campaign.id,
                         fbAdsetId: adsetProgress.adsetId,
+                        ...(state.selectedAdAccount?.currency
+                            ? { currency: state.selectedAdAccount.currency }
+                            : {}),
                     }),
                 });
                 adsetProgress.adsetSaved = true;
@@ -236,6 +258,9 @@ async function publish(state, onCheckpoint, onStatus, nativeApi) {
                     ...adset,
                     campaignId: campaign.id,
                     fbAdsetId: progress.adsetId,
+                    ...(state.selectedAdAccount?.currency
+                        ? { currency: state.selectedAdAccount.currency }
+                        : {}),
                 }),
             });
             progress.adsetSaved = true;

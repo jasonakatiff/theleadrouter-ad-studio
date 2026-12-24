@@ -239,17 +239,36 @@ def require_api_key_scope(required_scope: str) -> Callable:
         raw_key = authorization[len("Bearer ") :].strip()
         key_hash = _hash_api_key(raw_key)
         api_key = db.query(ApiKey).filter(ApiKey.key_hash == key_hash).first()
+        now = datetime.now(timezone.utc)
         if api_key is None or api_key.revoked_at is not None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or revoked API key",
             )
+        if api_key.expires_at is not None:
+            expires_at = (
+                api_key.expires_at.replace(tzinfo=timezone.utc)
+                if api_key.expires_at.tzinfo is None
+                else api_key.expires_at
+            )
+            if expires_at <= now:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="API key has expired",
+                )
+        if api_key.created_by_user_id:
+            owner = db.query(User).filter(User.id == api_key.created_by_user_id).first()
+            if owner is None or not owner.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="API key owner is inactive",
+                )
         if required_scope not in (api_key.scopes or []):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"API key is missing the required scope: {required_scope}",
             )
-        api_key.last_used_at = datetime.now(timezone.utc)
+        api_key.last_used_at = now
         db.commit()
         return api_key
 

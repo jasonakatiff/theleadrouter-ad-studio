@@ -45,16 +45,53 @@ SPECIAL_CATEGORIES = {
 }
 GEO_TYPES = ("countries", "regions", "cities", "geo_markets", "zips")
 PLATFORMS = ("facebook", "instagram", "audience_network", "messenger")
+# Meta Marketing API currency offset table: zero-decimal currencies use minor unit offset 1.
+ZERO_DECIMAL_CURRENCIES = frozenset(
+    {
+        "BIF",
+        "CLP",
+        "DJF",
+        "GNF",
+        "HUF",
+        "IDR",
+        "ISK",
+        "JPY",
+        "KMF",
+        "KRW",
+        "MGA",
+        "PYG",
+        "RWF",
+        "TWD",
+        "UGX",
+        "VND",
+        "VUV",
+        "XAF",
+        "XOF",
+        "XPF",
+    }
+)
 
 
-def money_to_minor(value):
+def currency_minor_unit_scale(currency=None):
+    code = str(currency or "").strip().upper()
+    return 1 if code in ZERO_DECIMAL_CURRENCIES else 100
+
+
+def money_to_minor(value, currency=None):
     text = str(value).strip()
-    if not re.fullmatch(r"\d+(?:\.\d{1,2})?", text):
+    scale = currency_minor_unit_scale(currency)
+    if scale == 1:
+        if not re.fullmatch(r"\d+", text):
+            code = str(currency or "").strip().upper()
+            raise CampaignValidationError(
+                f"Enter a nonnegative whole-number amount for {code}."
+            )
+    elif not re.fullmatch(r"\d+(?:\.\d{1,2})?", text):
         raise CampaignValidationError(
             "Enter a nonnegative amount with at most two decimal places."
         )
     try:
-        amount = Decimal(text) * 100
+        amount = Decimal(text) * scale
         if not amount.is_finite() or amount > 9007199254740991:
             raise CampaignValidationError("Amount is too large.")
         return int(amount)
@@ -189,7 +226,7 @@ def normalize_targeting(targeting):
     return result
 
 
-def campaign_params(data):
+def campaign_params(data, currency=None):
     params = {
         "name": data.get("name"),
         "objective": data.get("objective"),
@@ -207,7 +244,8 @@ def campaign_params(data):
         params["special_ad_category_country"] = countries
     if (data.get("budgetType") or data.get("budget_type")) == "CBO":
         params["daily_budget"] = money_to_minor(
-            data.get("dailyBudget", data.get("daily_budget"))
+            data.get("dailyBudget", data.get("daily_budget")),
+            currency=currency or data.get("currency"),
         )
         params["bid_strategy"] = (
             data.get("bidStrategy")
@@ -219,7 +257,7 @@ def campaign_params(data):
     return params
 
 
-def adset_params(data, timezone_name=None):
+def adset_params(data, timezone_name=None, currency=None):
     goal = data.get("optimizationGoal") or data.get("optimization_goal")
     event = data.get("conversionEvent") or data.get("conversion_event")
     if data.get("objective"):
@@ -267,14 +305,17 @@ def adset_params(data, timezone_name=None):
     strategy = (
         data.get("bidStrategy") or data.get("bid_strategy") or "LOWEST_COST_WITHOUT_CAP"
     )
+    effective_currency = currency or data.get("currency")
     if budget_type != "CBO":
         params["daily_budget"] = money_to_minor(
-            data.get("dailyBudget", data.get("daily_budget"))
+            data.get("dailyBudget", data.get("daily_budget")),
+            currency=effective_currency,
         )
         params["bid_strategy"] = strategy
     if strategy in ("COST_CAP", "LOWEST_COST_WITH_BID_CAP"):
         params["bid_amount"] = money_to_minor(
-            data.get("bidAmount", data.get("bid_amount"))
+            data.get("bidAmount", data.get("bid_amount")),
+            currency=effective_currency,
         )
         if not params["bid_amount"]:
             raise CampaignValidationError("Bid amount must be positive.")
