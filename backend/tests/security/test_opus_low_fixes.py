@@ -178,7 +178,7 @@ def test_l3_saved_campaigns_adsets_and_launches_enforce_ownership(client, db_ses
         launch_other = client.post(
             "/api/v1/delivery/launches",
             json={
-                "request_key": "test-l3-launch-other",
+                "request_key": "req-launch-1",
                 "account_id": "act_123456",
                 "name": "Hijacked Launch",
                 "local_adset_id": adset_id,
