@@ -4,6 +4,7 @@ Brand Scraper Service
 Scrapes all ads from a specific Facebook page and downloads media to R2.
 """
 from app.telemetry.runtime import capture_exception
+from fastapi.concurrency import run_in_threadpool
 
 import httpx
 import os
@@ -830,64 +831,70 @@ class BrandScraperService:
             print(f"Download/upload error: {e}")
             return None, "image"
 
+    @staticmethod
+    def _upload_to_r2_sync(content: bytes, filename: str, content_type: str) -> str:
+        import boto3
+
+        s3_client = boto3.client(
+            's3',
+            endpoint_url=settings.r2_endpoint_url,
+            aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+            region_name='auto'
+        )
+        s3_client.put_object(
+            Bucket=settings.R2_BUCKET_NAME,
+            Key=filename,
+            Body=content,
+            ContentType=content_type
+        )
+        return f"{settings.R2_PUBLIC_URL}/{filename}"
+
     async def _upload_to_r2(self, content: bytes, filename: str, media_type: str) -> Optional[str]:
-        """Upload content to R2 and return public URL."""
+        """Upload content to R2 and return public URL without blocking the event loop."""
         if not settings.r2_enabled:
             print("R2 not configured, skipping upload")
             return None
 
         try:
-            import boto3
-
-            s3_client = boto3.client(
-                's3',
-                endpoint_url=settings.r2_endpoint_url,
-                aws_access_key_id=settings.R2_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
-                region_name='auto'
-            )
-
             content_type = 'video/mp4' if media_type == 'video' else 'image/jpeg'
-
-            s3_client.put_object(
-                Bucket=settings.R2_BUCKET_NAME,
-                Key=filename,
-                Body=content,
-                ContentType=content_type
-            )
-
-            return f"{settings.R2_PUBLIC_URL}/{filename}"
+            return await run_in_threadpool(self._upload_to_r2_sync, content, filename, content_type)
 
         except Exception as e:
             capture_exception(e, "brand_scraper._upload_to_r2")
             print(f"R2 upload error: {e}")
             return None
 
+    @staticmethod
+    def _delete_r2_keys_sync(keys: List[str]) -> None:
+        import boto3
+
+        s3_client = boto3.client(
+            's3',
+            endpoint_url=settings.r2_endpoint_url,
+            aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+            region_name='auto'
+        )
+        for key in keys:
+            try:
+                s3_client.delete_object(Bucket=settings.R2_BUCKET_NAME, Key=key)
+            except Exception as e:
+                capture_exception(e, "brand_scraper.delete_brand_scrape")
+                print(f"Error deleting {key}: {e}")
+
     async def delete_brand_scrape(self, brand_scrape: BrandScrape) -> bool:
         """Delete a brand scrape and its media from R2."""
         try:
             # Delete media from R2
             if settings.r2_enabled and brand_scrape.ads:
-                import boto3
-
-                s3_client = boto3.client(
-                    's3',
-                    endpoint_url=settings.r2_endpoint_url,
-                    aws_access_key_id=settings.R2_ACCESS_KEY_ID,
-                    aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
-                    region_name='auto'
-                )
-
-                for ad in brand_scrape.ads:
-                    if ad.media_urls:
-                        for url in ad.media_urls:
-                            try:
-                                # Extract key from URL
-                                key = url.replace(f"{settings.R2_PUBLIC_URL}/", "")
-                                s3_client.delete_object(Bucket=settings.R2_BUCKET_NAME, Key=key)
-                            except Exception as e:
-                                capture_exception(e, "brand_scraper.delete_brand_scrape")
-                                print(f"Error deleting {url}: {e}")
+                keys = [
+                    url.replace(f"{settings.R2_PUBLIC_URL}/", "")
+                    for ad in brand_scrape.ads
+                    for url in (ad.media_urls or [])
+                ]
+                if keys:
+                    await run_in_threadpool(self._delete_r2_keys_sync, keys)
 
             # Delete from DB (cascade will delete ads)
             self.db.delete(brand_scrape)

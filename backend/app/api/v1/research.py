@@ -10,7 +10,7 @@ from app.schemas.research import (
 from app.services.research_service import ResearchService
 from app.services.rate_limiter import rate_limiter
 from app.models import User
-from app.core.deps import get_current_active_user, require_permission
+from app.core.deps import get_current_active_user, require_permission, require_role
 from app.core.rate_limit import limiter
 
 router = APIRouter()
@@ -331,7 +331,7 @@ def get_verticals(
 async def run_scheduled_searches(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("ads:write")),
+    current_user: User = Depends(require_role("admin")),
 ):
     """Manually trigger scheduled searches (called by cron job)"""
     from app.services.scheduler_service import SchedulerService

@@ -3,11 +3,17 @@ from sqlalchemy.orm import Session
 from app.models import SavedSearch
 from app.services.research_service import ResearchService
 from app.schemas.research import AdSearchRequest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from app.telemetry.runtime import observe
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class SchedulerService:
@@ -19,7 +25,7 @@ class SchedulerService:
 
     def get_due_searches(self) -> list[SavedSearch]:
         """Get all scheduled searches that are due to run"""
-        now = datetime.now()
+        now = datetime.now(timezone.utc)
 
         # Get active scheduled searches
         searches = self.db.query(SavedSearch).filter(
@@ -29,8 +35,12 @@ class SchedulerService:
 
         due_searches = []
         for search in searches:
-            if self._is_due(search, now):
-                due_searches.append(search)
+            try:
+                if self._is_due(search, now):
+                    due_searches.append(search)
+            except Exception as e:
+                capture_exception(e, "scheduler_service.get_due_searches")
+                logger.error(f"Error checking schedule due state for {search.id}: {str(e)}")
 
         return due_searches
 
@@ -40,13 +50,16 @@ class SchedulerService:
             # Never run before - it's due
             return True
 
+        now_utc = _as_utc(now)
+        last_run_utc = _as_utc(search.last_run)
+
         if search.search_type == 'scheduled_daily':
             # Run if last run was more than 24 hours ago
-            return now - search.last_run >= timedelta(hours=24)
+            return now_utc - last_run_utc >= timedelta(hours=24)
 
         elif search.search_type == 'scheduled_weekly':
             # Run if last run was more than 7 days ago
-            return now - search.last_run >= timedelta(days=7)
+            return now_utc - last_run_utc >= timedelta(days=7)
 
         return False
 
@@ -56,21 +69,21 @@ class SchedulerService:
         try:
             logger.info(f"Executing scheduled search: {search.query} ({search.search_type})")
 
-            # Create request from saved search
+            # Save execution snapshot as one_time so running a schedule does not
+            # spawn duplicate active scheduled templates on every cycle.
             request = AdSearchRequest(
                 query=search.query,
                 country=search.country or 'US',
                 negative_keywords=search.negative_keywords or [],
                 vertical_id=search.vertical_id,
                 limit=100,  # Default limit for scheduled searches
-                search_type=search.search_type
+                search_type='one_time',
             )
 
-            # Execute search (this will create a new SavedSearch entry with ads)
             await self.research_service.search_and_save(request)
 
             # Update last_run timestamp on the template search
-            search.last_run = datetime.now()
+            search.last_run = datetime.now(timezone.utc)
             self.db.commit()
 
             logger.info(f"Successfully executed scheduled search: {search.query}")

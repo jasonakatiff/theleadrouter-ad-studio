@@ -1,6 +1,6 @@
 from app.telemetry.runtime import capture_exception
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Request
-import asyncio
+from fastapi.concurrency import run_in_threadpool
 import os
 import shutil
 import uuid
@@ -74,7 +74,7 @@ def get_s3_client():
     return _s3_client
 
 
-def _put_to_r2_sync(client, file_data: Union[bytes, BinaryIO], filename: str, content_type: str) -> None:
+def _upload_to_r2_sync(client, file_data: Union[bytes, BinaryIO], filename: str, content_type: str) -> str:
     if isinstance(file_data, (bytes, bytearray)):
         client.put_object(
             Bucket=settings.R2_BUCKET_NAME,
@@ -89,23 +89,24 @@ def _put_to_r2_sync(client, file_data: Union[bytes, BinaryIO], filename: str, co
             filename,
             ExtraArgs={"ContentType": content_type},
         )
+    return f"{settings.R2_PUBLIC_URL}/{filename}"
 
 
 async def upload_to_r2(file_data: Union[bytes, BinaryIO], filename: str, content_type: str) -> str:
-    """Upload file to Cloudflare R2 and return public URL."""
+    """Upload file to Cloudflare R2 and return public URL without blocking the event loop."""
     client = get_s3_client()
     if not client:
         raise HTTPException(status_code=500, detail="R2 storage not configured")
 
     try:
-        await asyncio.to_thread(_put_to_r2_sync, client, file_data, filename, content_type)
-        return f"{settings.R2_PUBLIC_URL}/{filename}"
+        return await run_in_threadpool(_upload_to_r2_sync, client, file_data, filename, content_type)
     except Exception as e:
         capture_exception(e, "uploads.upload_to_r2")
         raise HTTPException(status_code=500, detail="Failed to upload file to storage")
 
 
-def _write_local_sync(file_path: Path, file_data: Union[bytes, BinaryIO]) -> None:
+def _upload_to_local_sync(file_data: Union[bytes, BinaryIO], filename: str) -> str:
+    file_path = UPLOAD_DIR / filename
     try:
         with open(file_path, "wb") as buffer:
             if isinstance(file_data, (bytes, bytearray)):
@@ -115,13 +116,12 @@ def _write_local_sync(file_path: Path, file_data: Union[bytes, BinaryIO]) -> Non
     except OSError:
         file_path.unlink(missing_ok=True)
         raise
+    return f"{settings.PUBLIC_API_URL}/uploads/{filename}"
 
 
 async def upload_to_local(file_data: Union[bytes, BinaryIO], filename: str) -> str:
-    """Upload file to local filesystem and return relative URL."""
-    file_path = UPLOAD_DIR / filename
-    await asyncio.to_thread(_write_local_sync, file_path, file_data)
-    return f"{settings.PUBLIC_API_URL}/uploads/{filename}"
+    """Upload file to local filesystem and return relative URL without blocking the event loop."""
+    return await run_in_threadpool(_upload_to_local_sync, file_data, filename)
 
 
 @router.post("/", response_model=Dict[str, str])
