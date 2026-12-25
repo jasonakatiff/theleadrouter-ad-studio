@@ -118,10 +118,8 @@ def campaigns(key, account_type, limit=100, offset=0):
                 skipped += 1
         if skipped:
             logger.warning(
-                "Skipped %d malformed LeadRouter campaign record(s) (limit=%d offset=%d)",
+                "Skipped %d malformed LeadRouter campaign record(s)",
                 skipped,
-                limit,
-                offset,
             )
         return CampaignList(
             data=valid_items,
