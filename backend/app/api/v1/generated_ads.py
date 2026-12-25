@@ -170,8 +170,8 @@ async def download_and_save_image(image_url: str, prefix: str = "generated") -> 
 @router.post("/generate-image")
 @limiter.limit("10/minute")
 async def generate_image(
-    request: Request,
     payload: ImageGenerationRequest,
+    request: Request = None,
     current_user: User = Depends(require_permission("ads:write")),
     db: Session = Depends(get_db),
 ):

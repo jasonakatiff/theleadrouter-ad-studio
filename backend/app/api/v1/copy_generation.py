@@ -35,8 +35,8 @@ class FieldRegenerationRequest(BaseModel):
 @router.post("/generate")
 @limiter.limit("20/minute")
 async def generate_copy(
-    request: Request,
     payload: CopyGenerationRequest,
+    request: Request = None,
     current_user: User = Depends(require_permission("ads:write")),
     db: Session = Depends(get_db),
 ):
@@ -140,8 +140,8 @@ Return ONLY valid JSON in this exact format:
 @router.post("/regenerate-field")
 @limiter.limit("30/minute")
 async def regenerate_field(
-    request: Request,
     payload: FieldRegenerationRequest,
+    request: Request = None,
     current_user: User = Depends(require_permission("ads:write")),
     db: Session = Depends(get_db),
 ):
