@@ -1,5 +1,5 @@
 from app.telemetry.runtime import capture_exception
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 import os
 import shutil
@@ -7,8 +7,9 @@ import uuid
 from typing import BinaryIO, Dict, Union
 from pathlib import Path
 from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.models import User
-from app.core.deps import get_current_active_user
+from app.core.deps import require_permission
 
 router = APIRouter()
 
@@ -124,7 +125,12 @@ async def upload_to_local(file_data: Union[bytes, BinaryIO], filename: str) -> s
 
 
 @router.post("/", response_model=Dict[str, str])
-async def upload_file(file: UploadFile = File(...), current_user: User = Depends(get_current_active_user)):
+@limiter.limit("30/minute")
+async def upload_file(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_permission("ads:write")),
+):
     try:
         raw_filename = file.filename or ""
         if not raw_filename or "\x00" in raw_filename:

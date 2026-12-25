@@ -477,9 +477,13 @@ def save_campaign_locally(
     current_user: User = Depends(require_permission("campaigns:write"))
 ):
     try:
+        import uuid
+        campaign_id = campaign_data.get('id') or str(uuid.uuid4())
         # Check if exists
-        existing = db.query(FacebookCampaign).filter(FacebookCampaign.id == campaign_data.get('id')).first()
+        existing = db.query(FacebookCampaign).filter(FacebookCampaign.id == campaign_id).first()
         if existing:
+            if existing.created_by_id and existing.created_by_id != current_user.id and not current_user.has_role('admin'):
+                raise HTTPException(status_code=403, detail="Campaign belongs to another buyer")
             return {"message": "Campaign already exists", "id": existing.id}
 
         # Handle daily_budget casting
@@ -491,7 +495,7 @@ def save_campaign_locally(
 
         new_campaign = FacebookCampaign(
             created_by_id=current_user.id,
-            id=campaign_data.get('id'),
+            id=campaign_id,
             name=campaign_data.get('name'),
             objective=campaign_data.get('objective'),
             budget_type=campaign_data.get('budgetType', 'ABO'),
@@ -505,12 +509,15 @@ def save_campaign_locally(
         db.commit()
         db.refresh(new_campaign)
         return {"message": "Campaign saved locally", "id": new_campaign.id}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         raise_if_budget_busy(e)
         capture_exception(e, "facebook.save_campaign_locally")
         db.rollback()
         print(f"Error saving campaign locally: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Error saving campaign locally")
 
 @router.post("/adsets/save")
 def save_adset_locally(
@@ -519,17 +526,28 @@ def save_adset_locally(
     current_user: User = Depends(require_permission("campaigns:write"))
 ):
     try:
+        import uuid
+        adset_id = adset_data.get('id') or str(uuid.uuid4())
         # Check if exists
-        existing = db.query(FacebookAdSet).filter(FacebookAdSet.id == adset_data.get('id')).first()
+        existing = db.query(FacebookAdSet).filter(FacebookAdSet.id == adset_id).first()
         if existing:
+            if existing.created_by_id and existing.created_by_id != current_user.id and not current_user.has_role('admin'):
+                raise HTTPException(status_code=403, detail="AdSet belongs to another buyer")
             return {"message": "AdSet already exists", "id": existing.id}
 
-        # Ensure campaign exists (FK check)
+        # Ensure campaign exists (FK check) and caller owns it (or is admin)
         campaign_id = adset_data.get('campaignId')
         if not campaign_id:
-             raise HTTPException(status_code=400, detail="campaignId is required")
+            raise HTTPException(status_code=400, detail="campaignId is required")
 
-        # We assume campaign is already saved by the frontend calling /campaigns/save first
+        parent_campaign = db.query(FacebookCampaign).filter(FacebookCampaign.id == campaign_id).first()
+        if (
+            parent_campaign
+            and parent_campaign.created_by_id
+            and parent_campaign.created_by_id != current_user.id
+            and not current_user.has_role('admin')
+        ):
+            raise HTTPException(status_code=403, detail="Parent campaign belongs to another buyer")
 
         # Handle numeric fields casting
         currency = adset_data.get('currency')
@@ -544,7 +562,7 @@ def save_adset_locally(
 
         new_adset = FacebookAdSet(
             created_by_id=current_user.id,
-            id=adset_data.get('id'),
+            id=adset_id,
             campaign_id=campaign_id,
             name=adset_data.get('name'),
             optimization_goal=adset_data.get('optimizationGoal'),
@@ -563,12 +581,15 @@ def save_adset_locally(
         db.commit()
         db.refresh(new_adset)
         return {"message": "AdSet saved locally", "id": new_adset.id}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         raise_if_budget_busy(e)
         capture_exception(e, "facebook.save_adset_locally")
         db.rollback()
         print(f"Error saving adset locally: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Error saving adset locally")
 
 @router.post("/ads/save")
 def save_ad_locally(
@@ -577,6 +598,7 @@ def save_ad_locally(
     current_user: User = Depends(require_permission("campaigns:write"))
 ):
     try:
+        import uuid
         from sqlalchemy import text
         from app.delivery.models import ManagedAd
         fb_ad_id = ad_data.get('fbAdId')
@@ -589,11 +611,24 @@ def save_ad_locally(
             raise HTTPException(status_code=403, detail="Ad belongs to another buyer")
         existing = db.query(FacebookAd).filter(FacebookAd.fb_ad_id == fb_ad_id).first() if fb_ad_id else db.get(FacebookAd, ad_data.get('id'))
         if existing:
+            if existing.created_by_id and existing.created_by_id != current_user.id and not current_user.has_role('admin'):
+                raise HTTPException(status_code=403, detail="Ad belongs to another buyer")
             return {"message": "Ad already saved locally", "id": existing.id}
+
+        adset_id = ad_data.get('adsetId')
+        if adset_id:
+            parent_adset = db.query(FacebookAdSet).filter(FacebookAdSet.id == adset_id).first()
+            if (
+                parent_adset
+                and parent_adset.created_by_id
+                and parent_adset.created_by_id != current_user.id
+                and not current_user.has_role('admin')
+            ):
+                raise HTTPException(status_code=403, detail="Parent adset belongs to another buyer")
 
         new_ad = FacebookAd(
             created_by_id=current_user.id,
-            id=ad_data.get('id'),
+            id=ad_data.get('id') or str(uuid.uuid4()),
             adset_id=ad_data.get('adsetId'),
             name=ad_data.get('name'),
             creative_name=ad_data.get('creativeName'),

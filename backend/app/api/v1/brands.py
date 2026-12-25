@@ -92,13 +92,34 @@ def update_brand(
 
     # Update Products
     existing_products = {p.id: p for p in db_brand.products}
-    incoming_product_ids = set()
+    incoming_products = brand.products or []
+    incoming_product_ids = {p.id for p in incoming_products if p.id}
+
+    # Check permissions before mutating if products would be deleted or reassigned
+    products_to_remove = [p for pid, p in existing_products.items() if pid not in incoming_product_ids]
+    if products_to_remove and not current_user.has_permission("products:delete"):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission required: products:delete",
+        )
+
+    foreign_products = {}
+    for p in incoming_products:
+        if p.id and p.id not in existing_products:
+            other = db.query(ProductModel).filter(ProductModel.id == p.id).first()
+            if other is not None:
+                if not (
+                    current_user.has_permission("products:write")
+                    and current_user.has_permission("products:delete")
+                ):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Cannot move products belonging to another brand without product permissions",
+                    )
+                foreign_products[p.id] = other
 
     if brand.products:
         for p in brand.products:
-            if p.id:
-                incoming_product_ids.add(p.id)
-            
             if p.id and p.id in existing_products:
                 # Product already belongs to this brand - update it
                 existing_product = existing_products[p.id]
@@ -106,8 +127,7 @@ def update_brand(
                 existing_product.description = p.description
                 existing_product.product_shots = p.product_shots
             elif p.id:
-                # Product exists but belongs to another brand - reassign it
-                existing_product = db.query(ProductModel).filter(ProductModel.id == p.id).first()
+                existing_product = foreign_products.get(p.id)
                 if existing_product:
                     # Reassign to this brand
                     existing_product.brand_id = brand_id
@@ -116,7 +136,6 @@ def update_brand(
                     existing_product.product_shots = p.product_shots
                 else:
                     # Product doesn't exist at all - create new
-                    import uuid
                     new_product = ProductModel(
                         id=p.id,
                         brand_id=brand_id,
@@ -138,13 +157,10 @@ def update_brand(
                 )
                 db.add(new_product)
                 incoming_product_ids.add(new_id) # Add the newly generated ID to track it
-    
+
     # Remove products that are no longer assigned to this brand
-    for pid, p in existing_products.items():
-        if pid not in incoming_product_ids:
-            # Don't delete, just unassign (set brand_id to None or delete)
-            # For now, we'll delete them as per original behavior
-            db.delete(p)
+    for p in products_to_remove:
+        db.delete(p)
 
     # Update Profiles
     if brand.profileIds is not None:
