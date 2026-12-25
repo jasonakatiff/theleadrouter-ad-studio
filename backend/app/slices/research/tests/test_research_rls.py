@@ -69,14 +69,17 @@ def research_rls_env():
         role = seed_db.query(Role).filter(Role.name == "test-research-admin").first()
         if role is None:
             role = Role(name="test-research-admin", description="Test research role")
-            perm = seed_db.query(Permission).filter(Permission.name == "brands:write").first()
-            if perm is None:
-                perm = Permission(name="brands:write", description="Test brands:write")
-                seed_db.add(perm)
-                seed_db.flush()
-            role.permissions.append(perm)
             seed_db.add(role)
             seed_db.flush()
+        for perm_name in ("brands:write", "ads:write", "ads:delete"):
+            perm = seed_db.query(Permission).filter(Permission.name == perm_name).first()
+            if perm is None:
+                perm = Permission(name=perm_name, description=f"Test {perm_name}")
+                seed_db.add(perm)
+                seed_db.flush()
+            if perm not in role.permissions:
+                role.permissions.append(perm)
+        seed_db.flush()
 
         for ws_id, ws_name in (
             (ALPHA_WS, "test-Research Alpha"),
