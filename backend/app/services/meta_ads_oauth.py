@@ -62,16 +62,38 @@ def _token_response(response: httpx.Response) -> dict:
     return data
 
 
+MAX_AD_ACCOUNT_PAGES = 25
+
+
 async def list_ad_accounts(access_token: str) -> list[dict]:
+    headers = {"Authorization": f"Bearer {access_token}"}
     params = {
-        "access_token": access_token,
         "fields": "id,name,account_id,account_status,currency,timezone_name",
         "limit": 200,
     }
+    accounts: list[dict] = []
+    seen_cursors: set[str] = set()
+    after = None
     async with httpx.AsyncClient(timeout=30) as client:
-        response = await client.get(f"{META_GRAPH_URL}/me/adaccounts", params=params)
-    data = response.json()
-    if response.status_code != 200 or data.get("error"):
-        error = data.get("error", {})
-        raise MetaOAuthError(error.get("message") or f"Failed to list Meta ad accounts (HTTP {response.status_code}).")
-    return data.get("data", [])
+        for _ in range(MAX_AD_ACCOUNT_PAGES):
+            page_params = {**params, **({"after": after} if after else {})}
+            response = await client.get(
+                f"{META_GRAPH_URL}/me/adaccounts",
+                params=page_params,
+                headers=headers,
+            )
+            data = response.json()
+            if response.status_code != 200 or data.get("error"):
+                error = data.get("error", {})
+                raise MetaOAuthError(
+                    error.get("message")
+                    or f"Failed to list Meta ad accounts (HTTP {response.status_code})."
+                )
+            accounts.extend(data.get("data", []))
+            paging = data.get("paging") or {}
+            next_cursor = (paging.get("cursors") or {}).get("after") if paging.get("next") else None
+            if not next_cursor or next_cursor in seen_cursors:
+                break
+            seen_cursors.add(next_cursor)
+            after = next_cursor
+    return accounts

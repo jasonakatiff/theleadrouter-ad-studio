@@ -23,7 +23,7 @@ def test_delivery_operations_have_typed_success_and_error_responses():
         if path.startswith("/api/v1/delivery/")
         for operation in methods.values()
     ]
-    assert len(operations) == 25
+    assert len(operations) == 26
     for operation in operations:
         assert operation["description"]
         assert operation["security"] == [{"BreadWinnerBearer": []}]

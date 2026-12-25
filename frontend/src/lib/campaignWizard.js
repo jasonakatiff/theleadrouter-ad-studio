@@ -19,7 +19,7 @@ export const OBJECTIVES = {
     },
     OUTCOME_ENGAGEMENT: {
         label: 'Engagement',
-        goals: ['POST_ENGAGEMENT', 'THRUPLAY', 'VIDEO_VIEWS'],
+        goals: ['POST_ENGAGEMENT', 'THRUPLAY'],
         events: [],
     },
     OUTCOME_AWARENESS: {

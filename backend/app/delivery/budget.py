@@ -289,10 +289,12 @@ def response_status(response):
             data = response.json()
         except (TypeError, ValueError):
             return status
+        from app.delivery.errors import META_RATE_LIMIT_CODES
+
         if (
             isinstance(data, dict)
             and isinstance(data.get("error"), dict)
-            and data["error"].get("code") in {4, 17, 32, 613, 80004}
+            and data["error"].get("code") in META_RATE_LIMIT_CODES
         ):
             return 429
     return status

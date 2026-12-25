@@ -111,9 +111,13 @@ def import_status(db, provider, sync, ads, settings):
                 or "act_" + str(data.get("account_id", "")).removeprefix("act_")
                 != sync.account_id
             ):
-                raise ProviderError(
-                    "Facebook returned an unexpected or inaccessible ad identity"
-                )
+                # Mark the single inaccessible ad and continue syncing the rest of the account.
+                ad.effective_status, ad.status_synced_at = "INACCESSIBLE", utcnow()
+                if ad.local_ad_id:
+                    local = db.get(FacebookAd, ad.local_ad_id)
+                    if local:
+                        local.status = "INACCESSIBLE"
+                continue
             status = data.get("effective_status")
             if not isinstance(status, str) or len(status) > 80:
                 raise ProviderError("Facebook returned an invalid delivery status")

@@ -32,7 +32,9 @@ def build_oauth_url(client_id: str, redirect_uri: str, state: str) -> str:
 
 
 class GoogleOAuthError(Exception):
-    pass
+    def __init__(self, message: str, *, error_code: Optional[str] = None):
+        super().__init__(message)
+        self.error_code = error_code
 
 
 async def exchange_code_for_tokens(
@@ -50,8 +52,9 @@ async def exchange_code_for_tokens(
         response = await http.post(GOOGLE_TOKEN_URL, data=body)
     data = response.json()
     if response.status_code != 200 or data.get("error"):
-        message = data.get("error_description") or data.get("error") or f"HTTP {response.status_code}"
-        raise GoogleOAuthError(f"Google token exchange failed: {message}")
+        error_code = data.get("error") if isinstance(data.get("error"), str) else None
+        message = data.get("error_description") or error_code or f"HTTP {response.status_code}"
+        raise GoogleOAuthError(f"Google token exchange failed: {message}", error_code=error_code)
     if not data.get("access_token"):
         raise GoogleOAuthError("Google token exchange did not return an access token.")
     return data
@@ -69,8 +72,9 @@ async def refresh_access_token(refresh_token: str, client_id: str, client_secret
         response = await http.post(GOOGLE_TOKEN_URL, data=body)
     data = response.json()
     if response.status_code != 200 or data.get("error"):
-        message = data.get("error_description") or data.get("error") or f"HTTP {response.status_code}"
-        raise GoogleOAuthError(f"Google token refresh failed: {message}")
+        error_code = data.get("error") if isinstance(data.get("error"), str) else None
+        message = data.get("error_description") or error_code or f"HTTP {response.status_code}"
+        raise GoogleOAuthError(f"Google token refresh failed: {message}", error_code=error_code)
     if not data.get("access_token"):
         raise GoogleOAuthError("Google token refresh did not return an access token.")
     return data

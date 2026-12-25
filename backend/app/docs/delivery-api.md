@@ -25,6 +25,7 @@ List responses are `{ "data": [...], "pagination": { "total": 1, "limit": 50, "o
 | `POST /jobs/{job_id}/retry` | Owner or admin with `campaigns:write` | `{ "failure_id": "current-failure-UUID" }` → requeued job |
 | `GET /jobs/{job_id}/candidates` | Admin | Exact verified Meta ad candidates `{id,name}` |
 | `POST /jobs/{job_id}/reconcile` | Admin | `{ "fb_ad_id": "123456789" }` → succeeded job |
+| `POST /jobs/{job_id}/resolve` | Admin | `{ "action": "retry" \| "abandon" }` → requeued or cancelled pre-ad `needs_reconciliation` job |
 | `GET /notifications` | Current recipient | Pagination → unread, unresolved failure notifications |
 | `POST /notifications/{notification_id}/read` | Current recipient | No body → `{id,read_at}` |
 | `GET /syncs` | Owner or admin | Pagination → buyer/account import schedules |
@@ -155,7 +156,7 @@ Poll the returned ID using `GET /jobs/{job_id}`; the app polls every 5 seconds. 
 
 For manual retry, first GET the job and require `status="failed"`, `retry_allowed=true`, and a non-null `failure_id`. Repair the reported issue, then POST that exact UUID to `/jobs/{job_id}/retry`. The server locks the job, preserves the payload/stage/confirmed IDs and starts a new bounded cycle. Duplicate or stale failure IDs return `NOT_RETRYABLE`. If the retry response is lost, GET the job: it may already be queued. An uncertain result, cancelled job or existing ad ID cannot use this operation.
 
-Final-ad reconciliation requires `needs_reconciliation` at stage `ad`. GET candidates performs bounded provider reads (at most 20 pages/120 seconds). POST reconcile verifies the submitted ID again against account, ad set, creative and launch marker before saving it locally and scheduling imports. No new Meta object is created. Unknown upload/creative outcomes have no automated recovery endpoint.
+Final-ad reconciliation requires `needs_reconciliation` at stage `ad`. GET candidates performs bounded provider reads (at most 20 pages/120 seconds). POST reconcile verifies the submitted ID again against account, ad set, creative and launch marker before saving it locally and scheduling imports. No new Meta object is created. For pre-ad `needs_reconciliation` jobs (upload or creative stage with no `ad_id`), admins can call `POST /jobs/{job_id}/resolve` with `action="retry"` to requeue or `action="abandon"` to cancel after inspecting Meta.
 
 ## Notifications
 

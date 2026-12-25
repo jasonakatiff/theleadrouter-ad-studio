@@ -255,12 +255,24 @@ async def meta_oauth_callback(
             if isinstance(expires_in, (int, float))
             else None
         )
-        select_required = len(accounts) > 1
-        with_workspace(
-            db.query(MetaAdsConnection), ws_id, MetaAdsConnection
-        ).filter(MetaAdsConnection.user_id == user_id).update(
-            {MetaAdsConnection.is_active: False}, synchronize_session="fetch"
+        granted_account_ids = {
+            str(account.get("id") or "")
+            for account in accounts
+            if account.get("id")
+        }
+        select_required = len(granted_account_ids) > 1
+        existing_rows = (
+            with_workspace(
+                db.query(MetaAdsConnection), ws_id, MetaAdsConnection
+            )
+            .filter(MetaAdsConnection.user_id == user_id)
+            .all()
         )
+        for row in existing_rows:
+            if row.ad_account_id not in granted_account_ids:
+                db.delete(row)
+            else:
+                row.is_active = False
         for account in accounts:
             account_id = str(account.get("id") or "")
             if not account_id:
@@ -287,11 +299,7 @@ async def meta_oauth_callback(
             connection.encrypted_access_token = encrypted_token
             connection.access_token_expires_at = expires_at
             connection.is_active = not select_required
-        revive_failed_syncs_for_user(
-            db,
-            user_id,
-            [str(account.get("id") or "") for account in accounts if account.get("id")],
-        )
+        revive_failed_syncs_for_user(db, user_id, list(granted_account_ids))
         db.commit()
     finally:
         clear_rls_context(db)
@@ -381,7 +389,7 @@ def disconnect_meta_connection(
     ws_id = require_workspace_id(ctx.workspace_id)
     with_workspace(ctx.db.query(MetaAdsConnection), ws_id, MetaAdsConnection).filter(
         MetaAdsConnection.user_id == getattr(ctx.user, "id")
-    ).update({MetaAdsConnection.is_active: False}, synchronize_session="fetch")
+    ).delete(synchronize_session="fetch")
     ctx.db.commit()
     return {"message": "Disconnected"}
 
@@ -535,7 +543,7 @@ def create_ad(
             idempotency_key,
             account_id,
             "ad",
-            ad.model_dump(),
+            {**ad.model_dump(), "reused_creative": True},
         )
         return job_json(job)
     except ValueError as error:

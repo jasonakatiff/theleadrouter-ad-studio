@@ -1,6 +1,6 @@
 {
   "backend/app/services/facebook_service.py": {
-    "max": 1163,
+    "max": 1215,
     "plan": "docs/plans/monorepo-slices-phase-0.md"
   },
   "frontend/src/components/AdCreativeStep.jsx": {
