@@ -15,6 +15,7 @@ import httpx
 import os
 from typing import List, Optional
 from app.schemas.research import ScrapedAdCreate
+from app.delivery.config import GRAPH_VERSION
 from datetime import datetime
 from sqlalchemy.orm import Session
 
@@ -23,7 +24,7 @@ class FacebookAdsLibraryAPI:
     """Official Facebook Ads Library API client."""
 
     def __init__(self, db: Session = None):
-        self.base_url = "https://graph.facebook.com/v21.0/ads_archive"
+        self.base_url = f"https://graph.facebook.com/{GRAPH_VERSION}/ads_archive"
         self.access_token = os.getenv("FACEBOOK_ADS_LIBRARY_TOKEN") or os.getenv("VITE_FACEBOOK_ACCESS_TOKEN")
         self.db = db
 
@@ -71,7 +72,9 @@ class FacebookAdsLibraryAPI:
                 return ads
             except Exception as e:
                 capture_exception(e, "scraper.search_ads")
-                print(f"API search failed: {e}, falling back to scraper")
+                status_code = getattr(getattr(e, "response", None), "status_code", None)
+                detail = f"HTTP {status_code}" if status_code is not None else type(e).__name__
+                print(f"API search failed ({detail}), falling back to scraper")
 
         # Fallback to scraper
         return await self._fallback_search(query, limit, country, offset, exclude_ids or [], negative_keywords or [])
@@ -132,7 +135,6 @@ class FacebookAdsLibraryAPI:
             while remaining > 0:
                 batch_size = min(remaining, 300)  # API max is 300 per request
                 params = {
-                    "access_token": self.access_token,
                     "ad_reached_countries": country,
                     "search_terms": query,
                     "ad_active_status": "ACTIVE",
@@ -144,7 +146,11 @@ class FacebookAdsLibraryAPI:
                     params["after"] = after_cursor
 
                 print(f"Calling API: {self.base_url} (batch {total_api_calls + 1}, requesting {batch_size} ads)")
-                response = await client.get(self.base_url, params=params)
+                response = await client.get(
+                    self.base_url,
+                    params=params,
+                    headers={"Authorization": f"Bearer {self.access_token}"},
+                )
                 response.raise_for_status()
 
                 data = response.json()

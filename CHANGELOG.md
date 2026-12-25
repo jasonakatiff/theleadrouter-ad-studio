@@ -1,5 +1,57 @@
 # Changelog
 
+## Google Ads, TikTok Ads, scheduler, and async offload P1 fixes — unreleased
+
+- Create Google Ads budget, campaign, ad group, and keywords in one atomic mutate request with explicit EU political advertising declaration, dedicated non-shared budgets, RPC timeouts, and threadpool offloading.
+- Allow TikTok Ads OAuth connections without a refresh token, treat non-expiring long-lived access tokens as valid without refreshing, and query TikTok campaign performance with paginated GET requests that flatten nested dimensions and metrics.
+- Fix scheduled competitor search UTC timestamp comparison crash, stop scheduled runs from spawning duplicate active schedules, and restrict manual scheduler execution to admins.
+- Offload blocking R2 and local upload/delete I/O off the FastAPI async event loop.
+
+## Security and Meta integration P1 hardening — unreleased
+
+- Stop sending Meta Ad Library tokens in query parameters and stop printing raw HTTP exception URLs to server logs.
+- Enforce API key expiry dates and active-owner checks on legacy bot API keys.
+- Use currency-aware minor-unit scaling on both backend and frontend so zero-decimal currencies (JPY, KRW, etc.) are not multiplied by 100.
+- Clear publish draft locks on definite 4xx/429 non-write rejections, map Meta 4xx create errors to HTTP 400, and parse structured API error details instead of `[object Object]`.
+- Unify Meta Graph API default versioning on `v25.0` across OAuth, Marketing API, and Ad Library scrapers.
+- Automatically revive failed Meta delivery syncs when a user reconnects or switches accounts, and allow sync owners to restart their own imports.
+- Fetch Meta Overview performance in one account-level insights query off the async event loop, and wait briefly on interactive concurrency limits instead of returning a 180-second retry delay.
+
+## Custom audience discovery and page-linked Instagram selection — unreleased
+
+Custom audience loading in Step 3 now avoids concurrent Meta budget collisions, caps heavy cursor
+pagination, merges Business Manager and primary audience lookups, caches results with an inline
+refresh button, and surfaces lookup errors directly under the audience picker.
+
+Instagram selection in Step 4 now queries the selected Facebook Page's own connected Instagram
+account (including a page-token fallback when needed) alongside the ad account's connected and
+assigned Instagram accounts, displays the Page's own Instagram first below the Page default,
+refreshes when the selected Page changes, and validates the Page's Instagram in campaign preflight.
+
+## Ad Studio positioned as where agents and humans launch and optimize ads together — unreleased
+
+The login screen, page description, README and brand guidelines now present Ad Studio as the
+open-source platform where agents and humans launch and optimize ads together, and warn
+against letting agents work in ad accounts directly: ad networks are starting to ban it, and
+agents that ignore API limits can get API access shut off. The login adds a fourth stage, Analyze, next to
+Research, Create and Launch. The README's new "Built for AI media teams" section lists only
+capabilities on main: shared request pacing, scoped expiring workspace keys, server-side encrypted connections, the
+durable posting queue, Meta change guardrails, change attribution and the OpenAPI docs pack.
+Wording only; no behaviour, routes or names change.
+## Knowledge Hub brings theLeadRouter playbooks into Ad Studio — unreleased
+
+Signed-in users get a Knowledge Hub page in the sidebar listing theLeadRouter Blog & Labs
+playbooks (media buying, creative tests, tracking), filterable by topic, each opening the
+full article in a new tab. The login screen shows the two newest playbooks.
+
+The backend reads the public feed at `https://theleadrouter.com/blog/feed.json` server-side,
+caches it for 15 minutes, serves the last good copy if the feed fails and hides the hub when
+no copy exists. Self-hosted installs can point `KNOWLEDGE_HUB_FEED_URL` at another feed or
+set it empty to turn the hub off.
+
+[Plan](.claude/plans/knowledge-hub.md). Tests: 11 backend + 6 frontend new; backend unit and
+security suites 372 passing; frontend 137 passing.
+
 ## Browser, API and build hardening — unreleased
 
 Ad Studio now tells browsers to load production scripts from the app itself and

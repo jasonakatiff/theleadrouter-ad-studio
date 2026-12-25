@@ -360,7 +360,9 @@ def _validate_new_adset(raw_adset, campaign, account):
             bidAmount=campaign.get("bidAmount"),
         )
     adset_review = adset_params(
-        {**adset, "status": "PAUSED"}, account.get("timezone_name")
+        {**adset, "status": "PAUSED"},
+        account.get("timezone_name"),
+        currency=account.get("currency"),
     )
     minimum = int(account.get("min_daily_budget") or 1)
     if adset_review.get("daily_budget", minimum) < minimum:
@@ -414,8 +416,11 @@ def preflight(
                 "Ad account minimum daily budget is unavailable. Sync the ad account."
             )
         if campaign.get("isExisting"):
+            fb_campaign_id = str(campaign.get("fbCampaignId") or "")
+            if not re.fullmatch(r"[0-9]+", fb_campaign_id):
+                raise CampaignValidationError("Select a valid existing campaign.")
             live = dict(
-                Campaign(campaign.get("fbCampaignId"), api=service.api).api_get(
+                Campaign(fb_campaign_id, api=service.api).api_get(
                     fields=[
                         "id",
                         "name",
@@ -441,7 +446,10 @@ def preflight(
         else:
             if not campaign.get("name", "").strip():
                 raise CampaignValidationError("Campaign Name is required.")
-            campaign_review = campaign_params({**campaign, "status": "PAUSED"})
+            campaign_review = campaign_params(
+                {**campaign, "status": "PAUSED"},
+                currency=account.get("currency"),
+            )
             if campaign_review.get(
                 "daily_budget", int(account.get("min_daily_budget") or 1)
             ) < int(account.get("min_daily_budget") or 1):
@@ -528,7 +536,9 @@ def preflight(
         instagram_id = creative.get("instagramId")
         if instagram_id and instagram_id not in {
             row["id"]
-            for row in service.get_instagram_accounts(payload.ad_account_id)
+            for row in service.get_instagram_accounts(
+                payload.ad_account_id, page_id=page_id
+            )
         }:
             raise CampaignValidationError(
                 "Select an accessible Instagram account, or leave it on the Facebook Page identity."

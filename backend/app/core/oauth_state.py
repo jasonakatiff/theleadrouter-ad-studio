@@ -17,8 +17,9 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import jwt
 from fastapi import Response
-from jose import JWTError, jwt
+from jwt.exceptions import PyJWTError
 
 from app.core.config import settings
 
@@ -48,7 +49,7 @@ def verify_oauth_state_with_workspace(token: str, provider: str) -> tuple[str, s
     """Verify a state token and return (user_id, workspace_id)."""
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[_ALGORITHM])
-    except JWTError as exc:
+    except PyJWTError as exc:
         raise ValueError(f"Invalid or expired OAuth state: {exc}")
 
     if payload.get("purpose") != "oauth_state":

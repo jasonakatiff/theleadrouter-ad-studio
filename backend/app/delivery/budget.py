@@ -1,6 +1,7 @@
 """Shared admission control for provider requests; limits are application policy."""
 
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -17,11 +18,12 @@ def now_utc():
 
 
 class RequestDeferred(Exception):
-    def __init__(self, until, may_have_written=False, platform="meta"):
+    def __init__(self, until, may_have_written=False, platform="meta", reason=None):
         label = {"meta": "Facebook", "google": "Google", "tiktok": "TikTok"}[platform]
         super().__init__(label + " request budget is busy; work has been deferred")
         self.until = until
         self.may_have_written = may_have_written
+        self.reason = reason
 
 
 class RequestBudget:
@@ -36,8 +38,8 @@ class RequestBudget:
     def scope(self, value):
         return value if self.platform == "meta" else self.platform + ":" + value
 
-    def deferred(self, until):
-        return RequestDeferred(until, platform=self.platform)
+    def deferred(self, until, reason=None):
+        return RequestDeferred(until, platform=self.platform, reason=reason)
 
     def limits(self, db):
         if self.platform == "meta":
@@ -150,7 +152,9 @@ class RequestBudget:
                 lane == "import"
                 and sum(item.lane == "import" for item in active) >= import_slots
             ):
-                raise self.deferred(min(item.expires_at for item in active))
+                earliest_lease = min(item.expires_at for item in active)
+                short_retry = now + timedelta(seconds=config.CONCURRENCY_RETRY_SECONDS)
+                raise self.deferred(min(earliest_lease, short_retry), reason="concurrency")
             ticket = ApiRequest(
                 platform=self.platform,
                 account_id=account_id,
@@ -249,8 +253,25 @@ class RequestBudget:
                     )
                 )
 
+    def reserve_with_wait(self, account_id, lane, cost=1):
+        deadline = (
+            time.monotonic() + config.INTERACTIVE_CONCURRENCY_WAIT_SECONDS
+            if lane == "interactive"
+            else 0.0
+        )
+        while True:
+            try:
+                return self.reserve(account_id, lane, cost)
+            except RequestDeferred as error:
+                if error.reason != "concurrency" or lane != "interactive":
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                time.sleep(min(0.2, remaining))
+
     def call(self, operation, *, account_id=None, lane="interactive", cost=1):
-        ticket = self.reserve(account_id, lane, cost)
+        ticket = self.reserve_with_wait(account_id, lane, cost)
         response = None
         try:
             response = operation()
@@ -315,7 +336,7 @@ def create_api(
         )
         cost = request_cost(kwargs.get("params") or kwargs.get("data"))
         try:
-            ticket = budget.reserve(account_id, api._budget_lane, cost)
+            ticket = budget.reserve_with_wait(account_id, api._budget_lane, cost)
         except RequestDeferred as error:
             error.may_have_written = api._budget_writes > 0
             raise

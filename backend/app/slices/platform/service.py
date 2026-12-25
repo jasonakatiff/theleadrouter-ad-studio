@@ -10,6 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import _hash_api_key
 from app.core.installation import InstallationError
+from app.core.rate_limit import (
+    check_login_account_rate_limit,
+    clear_failed_logins,
+    record_failed_login,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -66,18 +71,22 @@ def issue_user_tokens(db: Session, user: User) -> Token:
 
 
 def authenticate_and_issue_tokens(db: Session, email: str, password: str) -> Token:
+    check_login_account_rate_limit(email)
     user = db.query(User).filter(User.email == email).first()
     if not user or not verify_password(password, user.hashed_password):
+        record_failed_login(email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not user.is_active:
+        record_failed_login(email)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is disabled",
         )
+    clear_failed_logins(email)
     return issue_user_tokens(db, user)
 
 

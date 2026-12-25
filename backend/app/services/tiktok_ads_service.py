@@ -188,10 +188,14 @@ async def get_valid_access_token(
 ) -> str:
     _require_configured()
     now = datetime.now(timezone.utc)
+    expires_at_raw = connection.access_token_expires_at
+    if expires_at_raw is not None and expires_at_raw.tzinfo is None:
+        expires_at_raw = expires_at_raw.replace(tzinfo=timezone.utc)
+    # TikTok oauth2/access_token issues long-lived tokens with no expiry or refresh token.
+    # Only refresh when access token is missing or an explicit expiry is within REFRESH_WINDOW.
     needs_refresh = (
         not connection.encrypted_access_token
-        or connection.access_token_expires_at is None
-        or connection.access_token_expires_at - now < REFRESH_WINDOW
+        or (expires_at_raw is not None and expires_at_raw - now < REFRESH_WINDOW)
     )
     if not needs_refresh:
         try:
@@ -201,6 +205,10 @@ async def get_valid_access_token(
                 "Stored TikTok Ads access token could not be decrypted; reconnect TikTok Ads."
             ) from exc
 
+    if not connection.encrypted_refresh_token:
+        raise TikTokAdsApiError(
+            "TikTok Ads access token has expired and no refresh token is stored; reconnect TikTok Ads."
+        )
     try:
         raw_refresh = decrypt_token(connection.encrypted_refresh_token)
     except ValueError as exc:
@@ -240,18 +248,45 @@ async def get_valid_access_token(
     return access_token
 
 
+MAX_REPORT_PAGES = 50
+
+
 async def get_campaign_performance(access_token: str, advertiser_id: str, start_date: str, end_date: str) -> list[dict]:
-    data = await _post("report/integrated/get/", {
-        "advertiser_id": advertiser_id,
-        "report_type": "BASIC",
-        "data_level": "AUCTION_CAMPAIGN",
-        "dimensions": ["campaign_id"],
-        "metrics": ["campaign_name", "spend", "impressions", "clicks", "conversion"],
-        "start_date": start_date,
-        "end_date": end_date,
-        "page_size": 100,
-    }, access_token)
-    return data.get("list", [])
+    rows: list[dict] = []
+    page = 1
+    while page <= MAX_REPORT_PAGES:
+        data = await _get(
+            "report/integrated/get/",
+            {
+                "advertiser_id": advertiser_id,
+                "report_type": "BASIC",
+                "data_level": "AUCTION_CAMPAIGN",
+                "dimensions": json.dumps(["campaign_id"]),
+                "metrics": json.dumps(["campaign_name", "spend", "impressions", "clicks", "conversion"]),
+                "start_date": start_date,
+                "end_date": end_date,
+                "page": page,
+                "page_size": 1000,
+            },
+            access_token,
+        )
+        batch = data.get("list", [])
+        for entry in batch:
+            if isinstance(entry, dict) and ("dimensions" in entry or "metrics" in entry):
+                flat = {}
+                if isinstance(entry.get("dimensions"), dict):
+                    flat.update(entry["dimensions"])
+                if isinstance(entry.get("metrics"), dict):
+                    flat.update(entry["metrics"])
+                rows.append(flat)
+            else:
+                rows.append(entry)
+        page_info = data.get("page_info") or {}
+        total_page = page_info.get("total_page")
+        if not batch or not isinstance(total_page, int) or page >= total_page:
+            break
+        page += 1
+    return rows
 
 
 async def _get(path: str, params: dict, access_token: Optional[str] = None) -> dict:

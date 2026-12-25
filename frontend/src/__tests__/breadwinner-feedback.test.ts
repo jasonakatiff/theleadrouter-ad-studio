@@ -37,6 +37,9 @@ describe('Breadwinner feedback contracts', () => {
         expect(moneyToMinor('19.99')).toBe(1999);
         expect(moneyToMinor('0.29')).toBe(29);
         expect(minorToMoney(1999)).toBe('19.99');
+        expect(moneyToMinor('1000', 'JPY')).toBe(1000);
+        expect(minorToMoney(1000, 'JPY')).toBe('1000');
+        expect(() => moneyToMinor('1000.5', 'JPY')).toThrow(/whole-number/);
         for (const value of ['NaN', '-1', '1.001', '', '1e3'])
             expect(() => moneyToMinor(value)).toThrow();
     });

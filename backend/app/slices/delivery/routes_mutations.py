@@ -451,11 +451,14 @@ def _mutate_meta_budget(
         error_code="FACEBOOK_READ_FAILED",
     )
 
+    from app.core.config import settings
+
     validate_budget_guardrails(
         new_budget_minor=data.daily_budget_minor,
         previous_budget_minor=previous_budget,
         min_daily_budget_minor=min_daily_budget,
         confirm_large_delta=data.confirm_large_delta,
+        max_daily_budget_minor=settings.MAX_DAILY_BUDGET_CENTS,
     )
 
     intent = begin_mutation_intent(

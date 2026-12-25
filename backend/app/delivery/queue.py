@@ -489,6 +489,20 @@ def posting_tick(engine, provider_factory=None):
                 retry_allowed=True,
             )
             return
+        from fastapi import HTTPException
+        from app.delivery.mutations import verify_meta_account_access
+
+        try:
+            verify_meta_account_access(db, owner, job.account_id, provider)
+        except HTTPException:
+            fail_job(
+                db,
+                job,
+                "The buyer does not have access to this Meta ad account. Reconnect the account and retry.",
+                code="META_ACCOUNT_ACCESS",
+                retry_allowed=True,
+            )
+            return
         p = job.payload
         if not job.stage_started_at:
             job.stage_started_at = now

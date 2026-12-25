@@ -358,6 +358,30 @@ export async function uploadImageToFacebook(imageUrl, adAccountId) {
     }
 }
 
+async function buildFacebookApiError(response, fallback) {
+    let message = fallback || `Request failed (${response.status})`;
+    let code = null;
+    try {
+        const data = await response.json();
+        code = data?.detail?.error?.code || data?.error?.code || null;
+        message =
+            data?.detail?.error?.message ||
+            data?.error?.message ||
+            (typeof data?.detail === 'string'
+                ? data.detail
+                : Array.isArray(data?.detail)
+                  ? data.detail.map((item) => item?.msg || String(item)).join('; ')
+                  : null) ||
+            message;
+    } catch {
+        message = `${message} (${response.status})`;
+    }
+    const err = new Error(message);
+    err.status = response.status;
+    err.code = code;
+    return err;
+}
+
 /**
  * Create Facebook Campaign
  */
@@ -372,8 +396,7 @@ export async function createFacebookCampaign(campaignData, adAccountId) {
         });
 
         if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.detail || 'Failed to create campaign');
+            throw await buildFacebookApiError(response, 'Failed to create campaign');
         }
 
         const data = await response.json();
@@ -411,8 +434,7 @@ export async function createFacebookAdSet(adsetData, campaignId, adAccountId, bu
         });
 
         if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.detail || 'Failed to create ad set');
+            throw await buildFacebookApiError(response, 'Failed to create ad set');
         }
 
         const data = await response.json();
@@ -575,15 +597,21 @@ export async function createCompleteAd(campaignId, adsetData, creativeData, adDa
 export async function facebookRequest(path, options = {}) {
     const response = await authFetch(`${API_BASE_URL}${path}`, options);
     if (!response.ok) {
-        let message = `Request failed (${response.status})`;
-        try { const data = await response.json(); message = data.error?.message || (typeof data.detail === 'string' ? data.detail : data.detail?.map?.(item => item.msg).join('; ')) || message; }
-        catch { message = `Request failed (${response.status}). Please retry.`; }
-        throw new Error(message);
+        throw await buildFacebookApiError(response, `Request failed (${response.status})`);
     }
     return response.status === 204 ? null : response.json();
 }
-export const getCustomAudiences = account => facebookRequest(`/custom-audiences?ad_account_id=${encodeURIComponent(account)}`);
-export const getInstagramAccounts = account => facebookRequest(`/instagram-accounts?ad_account_id=${encodeURIComponent(account)}`);
+export const getCustomAudiences = (account, { refresh = false } = {}) => {
+    const params = new URLSearchParams({ ad_account_id: account });
+    if (refresh) params.set('refresh', 'true');
+    return facebookRequest(`/custom-audiences?${params.toString()}`);
+};
+export const getInstagramAccounts = (account, { pageId = '', refresh = false } = {}) => {
+    const params = new URLSearchParams({ ad_account_id: account });
+    if (pageId) params.set('page_id', pageId);
+    if (refresh) params.set('refresh', 'true');
+    return facebookRequest(`/instagram-accounts?${params.toString()}`);
+};
 const stripDraftMedia = (media) => {
     const { file: _file, previewUrl: _preview, ...creative } = media;
     return creative;

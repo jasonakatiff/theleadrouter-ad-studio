@@ -19,6 +19,7 @@ import {
     Palette,
     Puzzle,
     GitBranch,
+    GraduationCap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -85,6 +86,11 @@ const sections = [
                     { label: 'Reporting', path: '/reporting' },
                     { label: 'Creative analytics', path: '/creative-analytics' },
                 ],
+            },
+            {
+                icon: GraduationCap,
+                label: 'Knowledge Hub',
+                path: '/knowledge-hub',
             },
         ],
     },

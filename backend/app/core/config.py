@@ -14,6 +14,12 @@ class Settings:
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
     PUBLIC_API_URL: str = os.getenv("PUBLIC_API_URL", "").rstrip("/")
+    PUBLIC_DOCS_ENABLED: bool = os.getenv("PUBLIC_DOCS_ENABLED", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
 
     # Database - PostgreSQL Required
     DATABASE_URL: str = os.getenv("DATABASE_URL")
@@ -84,6 +90,14 @@ class Settings:
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))  # 30 minutes
     REFRESH_TOKEN_EXPIRE_DAYS: int = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))  # 7 days
+
+    # Server-side daily spend ceiling enforced across Meta, Google Ads, and TikTok
+    # (cannot be bypassed by confirm_large_delta). Default: $10,000/day in cents.
+    MAX_DAILY_BUDGET_CENTS: int = int(os.getenv("MAX_DAILY_BUDGET_CENTS", "1000000"))
+
+    @property
+    def max_daily_budget_micros(self) -> int:
+        return self.MAX_DAILY_BUDGET_CENTS * 10_000
 
     # Cloudflare R2 Storage (S3-compatible)
     R2_ACCOUNT_ID: str = os.getenv("R2_ACCOUNT_ID", "")

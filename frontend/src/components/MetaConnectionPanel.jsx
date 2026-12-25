@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { clearAdAccountCache } from '../lib/facebookApi';
 import { canUseMetaConnection } from '../lib/metaConnection';
 import ConnectAccountCard from './ConnectAccountCard';
+import { safeOAuthUrl } from '../utils/safeUrl';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 const MAX_TIMEOUT_MS = 2147483647;
@@ -104,7 +105,11 @@ export function useMetaConnection() {
                 const error = await response.json().catch(() => ({}));
                 throw new Error(error.detail || 'Failed to start Meta connection');
             }
-            window.location.href = (await response.json()).oauth_url;
+            const safeRedirect = safeOAuthUrl((await response.json()).oauth_url);
+            if (!safeRedirect) {
+                throw new Error('Invalid OAuth redirect URL');
+            }
+            window.location.href = safeRedirect;
         } catch (error) {
             showError(error.message || 'Failed to start Meta connection');
             setConnectionCheckedAt(Date.now());

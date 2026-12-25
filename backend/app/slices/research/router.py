@@ -5,9 +5,12 @@ from __future__ import annotations
 import sys
 from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 
+from app.core.deps import require_permission, require_role
+from app.core.rate_limit import limiter as slowapi_limiter
 from app.services.rate_limiter import rate_limiter as default_rate_limiter
+from app.slices.platform import User
 from app.slices.workspace_deps import WorkspaceContext, get_workspace_context
 from app.telemetry.runtime import capture_exception
 
@@ -32,8 +35,10 @@ def _resolve_rate_limiter():
 
 
 @router.post("/search", response_model=List[ScrapedAdSearchResult])
+@slowapi_limiter.limit("30/minute")
 async def search_ads(
-    request: AdSearchRequest,
+    request: Request,
+    payload: AdSearchRequest,
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     limiter = _resolve_rate_limiter()
@@ -48,12 +53,15 @@ async def search_ads(
             status_code=429,
             detail=f"Rate limit exceeded. Try again in {reset_seconds} seconds.",
         )
-    return await service.search_ads_without_saving(ctx.db, ctx.workspace_id, request)
+    return await service.search_ads_without_saving(ctx.db, ctx.workspace_id, payload)
 
 
 @router.post("/search-and-save")
+@slowapi_limiter.limit("30/minute")
 async def search_and_save_route(
-    request: AdSearchRequest,
+    request: Request,
+    payload: AdSearchRequest,
+    _current_user: User = Depends(require_permission("ads:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     limiter = _resolve_rate_limiter()
@@ -70,7 +78,7 @@ async def search_and_save_route(
         )
 
     saved_search, ads = await service.search_and_save(
-        ctx.db, ctx.workspace_id, request
+        ctx.db, ctx.workspace_id, payload
     )
     return {
         "search_id": saved_search.id,
@@ -101,6 +109,7 @@ def get_saved_search(
 @router.delete("/saved-searches/{search_id}")
 def delete_saved_search(
     search_id: str,
+    _current_user: User = Depends(require_permission("ads:delete")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     if service.delete_saved_search(ctx.db, ctx.workspace_id, search_id):
@@ -126,6 +135,7 @@ def get_blacklist(
 def add_to_blacklist(
     page_name: str,
     reason: Optional[str] = None,
+    _current_user: User = Depends(require_permission("ads:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return service.add_page_blacklist(ctx.db, ctx.workspace_id, page_name, reason)
@@ -134,6 +144,7 @@ def add_to_blacklist(
 @router.delete("/blacklist/{blacklist_id}")
 def remove_from_blacklist(
     blacklist_id: str,
+    _current_user: User = Depends(require_permission("ads:delete")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return service.remove_page_blacklist(ctx.db, ctx.workspace_id, blacklist_id)
@@ -150,6 +161,7 @@ def get_keyword_blacklist(
 def add_to_keyword_blacklist(
     keyword: str,
     reason: Optional[str] = None,
+    _current_user: User = Depends(require_permission("ads:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return service.add_keyword_blacklist(ctx.db, ctx.workspace_id, keyword, reason)
@@ -158,6 +170,7 @@ def add_to_keyword_blacklist(
 @router.delete("/keyword-blacklist/{blacklist_id}")
 def remove_from_keyword_blacklist(
     blacklist_id: str,
+    _current_user: User = Depends(require_permission("ads:delete")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return service.remove_keyword_blacklist(ctx.db, ctx.workspace_id, blacklist_id)
@@ -175,8 +188,8 @@ def get_rate_limit(
 
 @router.get("/facebook-pages")
 def get_facebook_pages(
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     sort_by: str = "total_ads",
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
@@ -197,7 +210,10 @@ def get_verticals(
 
 
 @router.post("/run-scheduled-searches")
+@slowapi_limiter.limit("5/minute")
 async def run_scheduled_searches(
+    request: Request,
+    _current_user: User = Depends(require_role("admin")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return await service.run_scheduled_searches(ctx.db, ctx.workspace_id)
@@ -207,6 +223,7 @@ async def run_scheduled_searches(
 def create_vertical(
     name: str,
     description: Optional[str] = None,
+    _current_user: User = Depends(require_permission("ads:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return service.create_vertical(ctx.db, ctx.workspace_id, name, description)
@@ -226,7 +243,7 @@ def get_vertical_aggregated_ads(
     except Exception as exc:
         capture_exception(exc, "research.get_vertical_aggregated_ads")
         raise HTTPException(
-            status_code=500, detail=f"Error fetching aggregated ads: {exc}"
+            status_code=500, detail="Error fetching aggregated ads"
         ) from exc
 
 
@@ -245,18 +262,21 @@ def get_vertical_page_ads(
     except Exception as exc:
         capture_exception(exc, "research.get_vertical_page_ads")
         raise HTTPException(
-            status_code=500, detail=f"Error fetching page ads: {exc}"
+            status_code=500, detail="Error fetching page ads"
         ) from exc
 
 
 @router.post("/brand-scrapes", response_model=BrandScrapeListResponse)
+@slowapi_limiter.limit("10/minute")
 async def create_brand_scrape(
-    request: BrandScrapeCreate,
+    request: Request,
+    payload: BrandScrapeCreate,
     background_tasks: BackgroundTasks,
+    _current_user: User = Depends(require_permission("ads:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return await service.create_brand_scrape(
-        ctx.db, ctx.workspace_id, request, background_tasks
+        ctx.db, ctx.workspace_id, payload, background_tasks
     )
 
 
@@ -278,6 +298,7 @@ def get_brand_scrape(
 @router.delete("/brand-scrapes/{scrape_id}")
 async def delete_brand_scrape(
     scrape_id: str,
+    _current_user: User = Depends(require_permission("ads:delete")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     return await service.delete_brand_scrape(ctx.db, ctx.workspace_id, scrape_id)

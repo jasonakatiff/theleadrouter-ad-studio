@@ -31,40 +31,68 @@ export default function AdSetStep({ onNext, onBack }) {
     const [adsets, setAdsets] = useState([]);
     const [pixels, setPixels] = useState([]);
     const [audiences, setAudiences] = useState([]);
+    const [audiencesLoading, setAudiencesLoading] = useState(true);
+    const [audiencesError, setAudiencesError] = useState('');
+    const [audiencesRetry, setAudiencesRetry] = useState(0);
     const [errors, setErrors] = useState([]);
     const [loading, setLoading] = useState(true);
     const [lookupError, setLookupError] = useState('');
     const config = OBJECTIVES[campaignData.objective];
     const currency = selectedAdAccount?.currency || 'USD';
-    const minimum = minorToMoney(selectedAdAccount?.minDailyBudget || 1);
+    const minimum = minorToMoney(selectedAdAccount?.minDailyBudget || 1, currency);
     const update = (field, value) =>
         setAdsetData((previous) => ({ ...previous, [field]: value, isExisting: false }));
     const updateTargeting = (targeting) => update('targeting', targeting);
     useEffect(() => {
         let active = true;
-        Promise.allSettled([
-            getPixels(selectedAdAccount.id),
-            getCustomAudiences(selectedAdAccount.id),
-            campaignData.fbCampaignId
-                ? getAdSets(campaignData.fbCampaignId, selectedAdAccount.id)
-                : Promise.resolve([]),
-        ]).then((results) => {
-            if (!active) return;
-            const setters = [setPixels, setAudiences, setAdsets];
-            results.forEach((result, index) => {
-                if (result.status === 'fulfilled') setters[index](result.value);
-                else
-                    setLookupError(
-                        (previous) =>
-                            `${previous}${previous ? ' ' : ''}${['Pixels', 'Custom audiences', 'Ad sets'][index]}: ${result.reason.message}`,
+        (async () => {
+            const failures = [];
+            try {
+                const fetchedPixels = await getPixels(selectedAdAccount.id);
+                if (active) setPixels(fetchedPixels);
+            } catch (error) {
+                failures.push(`Pixels: ${error.message}`);
+            }
+            if (campaignData.fbCampaignId) {
+                try {
+                    const fetchedAdsets = await getAdSets(
+                        campaignData.fbCampaignId,
+                        selectedAdAccount.id,
                     );
-            });
+                    if (active) setAdsets(fetchedAdsets);
+                } catch (error) {
+                    failures.push(`Ad sets: ${error.message}`);
+                }
+            } else if (active) {
+                setAdsets([]);
+            }
+            if (!active) return;
+            setLookupError(failures.join(' '));
             setLoading(false);
-        });
+        })();
         return () => {
             active = false;
         };
     }, [selectedAdAccount.id, campaignData.fbCampaignId]);
+    useEffect(() => {
+        if (loading) return;
+        let active = true;
+        getCustomAudiences(selectedAdAccount.id, { refresh: audiencesRetry > 0 })
+            .then((result) => {
+                if (!active) return;
+                setAudiences(Array.isArray(result) ? result : []);
+                setAudiencesError('');
+                setAudiencesLoading(false);
+            })
+            .catch((error) => {
+                if (!active) return;
+                setAudiencesError(error.message || 'Failed to load custom audiences.');
+                setAudiencesLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [selectedAdAccount.id, loading, audiencesRetry]);
     const selectExisting = (id) => {
         const adset = adsets.find((item) => item.id === id);
         if (!adset) return;
@@ -75,8 +103,8 @@ export default function AdSetStep({ onNext, onBack }) {
             fbAdsetId: adset.id,
             name: adset.name,
             optimizationGoal: adset.optimization_goal,
-            dailyBudget: minorToMoney(adset.daily_budget || 0),
-            bidAmount: minorToMoney(adset.bid_amount || 0),
+            dailyBudget: minorToMoney(adset.daily_budget || 0, currency),
+            bidAmount: minorToMoney(adset.bid_amount || 0, currency),
             pixelId: adset.promoted_object?.pixel_id || '',
             conversionEvent: adset.promoted_object?.custom_event_type || '',
             isExisting: true,
@@ -423,8 +451,29 @@ export default function AdSetStep({ onNext, onBack }) {
                                         name: `${audience.name}${audience.subtype === 'LOOKALIKE' ? ' (Lookalike)' : ''}`,
                                     }))}
                                     onChange={(id) => addAudience(fieldName, id)}
-                                    loading={loading}
+                                    loading={audiencesLoading}
+                                    error={fieldName === 'custom_audiences' ? audiencesError : ''}
                                 />
+                                {fieldName === 'custom_audiences' && !audiencesLoading && (
+                                    <div className="mt-1 flex items-center gap-3 text-xs text-muted">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setAudiencesLoading(true);
+                                                setAudiencesError('');
+                                                setAudiencesRetry((value) => value + 1);
+                                            }}
+                                            className="hover:text-primary underline"
+                                        >
+                                            Refresh audiences ({audiences.length})
+                                        </button>
+                                        {!audiencesError && audiences.length === 0 && (
+                                            <span>
+                                                No custom audiences returned for this ad account.
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                                 <div className="flex flex-wrap gap-2 mt-2">
                                     {(adsetData.targeting[fieldName] || []).map((audience) => (
                                         <span

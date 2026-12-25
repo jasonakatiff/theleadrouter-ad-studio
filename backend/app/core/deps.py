@@ -65,7 +65,7 @@ async def get_current_user(
             )
         if (
             request.url.path.startswith("/api/v1/auth/")
-            and request.url.path != "/api/v1/auth/me"
+            and not (request.url.path == "/api/v1/auth/me" and request.method == "GET")
         ) or "/oauth/" in request.url.path:
             raise HTTPException(
                 status_code=403,
@@ -172,9 +172,9 @@ def require_permission(permission_name: str) -> Callable:
 
 
 async def get_current_superuser(
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_browser_user),
 ) -> User:
-    """Require the current user to be a superuser"""
+    """Require the current browser-authenticated user to be a superuser."""
     if not current_user.is_superuser:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Superuser access required"
@@ -238,18 +238,34 @@ def require_api_key_scope(required_scope: str) -> Callable:
             )
         raw_key = authorization[len("Bearer ") :].strip()
         key_hash = _hash_api_key(raw_key)
+        now = datetime.now(timezone.utc)
         api_key = db.query(ApiKey).filter(ApiKey.key_hash == key_hash).first()
-        if api_key is None or api_key.revoked_at is not None:
+        is_expired = False
+        if api_key is not None and api_key.expires_at is not None:
+            expires_at = (
+                api_key.expires_at.replace(tzinfo=timezone.utc)
+                if api_key.expires_at.tzinfo is None
+                else api_key.expires_at
+            )
+            is_expired = expires_at <= now
+        if api_key is None or api_key.revoked_at is not None or is_expired:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or revoked API key",
+                detail="Invalid, expired, or revoked API key",
             )
+        if api_key.created_by_user_id:
+            owner = db.query(User).filter(User.id == api_key.created_by_user_id).first()
+            if owner is None or not owner.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="API key owner is inactive",
+                )
         if required_scope not in (api_key.scopes or []):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"API key is missing the required scope: {required_scope}",
             )
-        api_key.last_used_at = datetime.now(timezone.utc)
+        api_key.last_used_at = now
         db.commit()
         return api_key
 

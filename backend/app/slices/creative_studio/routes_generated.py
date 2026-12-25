@@ -409,22 +409,28 @@ def export_ads_csv(
             "Created At",
         ]
     )
+    def _csv_safe(value) -> str:
+        text = "" if value is None else str(value)
+        if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + text
+        return text
+
     for ad in ads:
         writer.writerow(
             [
-                ad.id,
-                ad.brand_id or "",
-                ad.headline or "",
-                ad.body or "",
-                ad.cta or "",
-                ad.size_name or "",
-                ad.dimensions or "",
-                ad.media_type or "image",
-                ad.image_url or "",
-                ad.video_url or "",
-                ad.video_id or "",
-                ad.thumbnail_url or "",
-                ad.created_at.isoformat() if ad.created_at else "",
+                _csv_safe(ad.id),
+                _csv_safe(ad.brand_id or ""),
+                _csv_safe(ad.headline or ""),
+                _csv_safe(ad.body or ""),
+                _csv_safe(ad.cta or ""),
+                _csv_safe(ad.size_name or ""),
+                _csv_safe(ad.dimensions or ""),
+                _csv_safe(ad.media_type or "image"),
+                _csv_safe(ad.image_url or ""),
+                _csv_safe(ad.video_url or ""),
+                _csv_safe(ad.video_id or ""),
+                _csv_safe(ad.thumbnail_url or ""),
+                _csv_safe(ad.created_at.isoformat() if ad.created_at else ""),
             ]
         )
 

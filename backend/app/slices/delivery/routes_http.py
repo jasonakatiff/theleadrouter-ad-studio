@@ -283,6 +283,8 @@ def launch(
     )
     if not adset or not adset.fb_adset_id:
         problem(422, "ADSET_REQUIRED", "Save the Facebook ad set before queueing ads")
+    from app.delivery.mutations import verify_meta_account_access_for_enqueue
+    account_id = verify_meta_account_access_for_enqueue(db, user, data.account_id)
 
     from app.slices.creative_studio import CreativeAsset, lock_asset, snapshot_creative_asset
 
@@ -309,7 +311,7 @@ def launch(
                         ctx.workspace_id,
                         user.id,
                         data.request_key,
-                        data.account_id,
+                        account_id,
                         "launch",
                         payload,
                     )
@@ -354,7 +356,7 @@ def launch(
     payload["creative_snapshot"] = snapshot_creative_asset(asset)
     try:
         job = enqueue_delivery_job(
-            db, ctx.workspace_id, user.id, data.request_key, data.account_id, "launch", payload
+            db, ctx.workspace_id, user.id, data.request_key, account_id, "launch", payload
         )
     except ValueError as error:
         db.rollback()
@@ -645,14 +647,13 @@ def syncs(
         **docs.NOT_FOUND,
         **docs.CONFLICT,
     },
-    description="Admin only. No body. Request a refresh or restart. Active, already-due or recently fresh "
+    description="Admin or sync owner. No body. Request a refresh or restart. Active, already-due or recently fresh "
     "work returns coalesced=true with its current status. Otherwise reset the failure "
     "counter and deadline and return idle with coalesced=false. Failed report staging is cleared. "
     "Does not synchronously fetch data or enable disabled imports. Repair access first.",
 )
 def restart_sync(
     sync_id: str,
-    _user: User = Depends(require_role("admin")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     existing = ctx.db.scalar(
@@ -664,6 +665,8 @@ def restart_sync(
     )
     if not existing:
         problem(404, "NOT_FOUND", "Import not found")
+    if not ctx.user.has_role("admin") and existing.owner_id != ctx.user.id:
+        problem(403, "FORBIDDEN", "Only an administrator or the sync owner can restart this import")
     target_engine = _bind_engine(ctx.db)
     with worker_session(target_engine, "sync") as db:
         if db is None:

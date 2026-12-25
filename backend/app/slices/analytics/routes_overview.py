@@ -5,6 +5,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from google.ads.googleads.errors import GoogleAdsException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -12,7 +13,11 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_active_user, require_api_key_scope
 from app.core.token_encryption import decrypt_token
 from app.database import get_db
-from app.services.facebook_service import resolve_facebook_service
+from app.services.facebook_service import (
+    resolve_facebook_service,
+    sanitize_meta_error,
+    validate_meta_account_id,
+)
 from app.services.google_ads_service import (
     GoogleAdsConnectionError,
     GoogleAdsNotConfigured,
@@ -101,7 +106,22 @@ def _fetch_meta_rows(
 ) -> List[Dict[str, Any]]:
     service = resolve_facebook_service(db, user_id)
     if service.ad_account_id is None and ad_account_id:
-        service.ad_account_id = ad_account_id
+        service.ad_account_id = validate_meta_account_id(ad_account_id)
+    if hasattr(service, "get_campaign_insights_summary"):
+        insights_rows = service.get_campaign_insights_summary(
+            service.ad_account_id, date_preset=date_preset
+        )
+        return [
+            _normalize(
+                "meta",
+                row.get("campaign_name") or row.get("campaign_id") or "Unknown campaign",
+                row.get("spend", 0.0),
+                row.get("impressions", 0),
+                row.get("clicks", 0),
+                row.get("conversions", 0.0),
+            )
+            for row in insights_rows
+        ]
     campaigns = service.get_campaigns(service.ad_account_id)
     rows = []
     for campaign in campaigns:
@@ -210,15 +230,14 @@ async def build_overview(
     tiktok_fn = _shim("app.api.v1.overview", "_fetch_tiktok_rows", _fetch_tiktok_rows)
 
     try:
-        rows.extend(meta_fn(db, user_id, ad_account_id, date_preset))
+        rows.extend(
+            await run_in_threadpool(
+                meta_fn, db, user_id, ad_account_id, date_preset
+            )
+        )
     except Exception as exc:
         capture_fn(exc, "overview.build_overview")
-        message = str(exc)
-        if "NoneType" in message or ("encode" in message and "None" in message):
-            message = (
-                "No connected Meta Ads account. Connect Meta Ads in Facebook Campaigns first."
-            )
-        errors["meta"] = message
+        errors["meta"] = sanitize_meta_error(exc)
 
     try:
         rows.extend(await google_fn(db, user_id, date_preset))

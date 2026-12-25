@@ -9,8 +9,13 @@ Telegram: @jasonakatiff
 Email: jason@jasonakatiff.com
 """
 
+import logging
 import os
 from fastapi import FastAPI, Request
+
+# Keep httpx/httpcore loggers at WARNING so query-string tokens are never logged at INFO.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response, JSONResponse
@@ -35,9 +40,9 @@ app = FastAPI(
     description="Automate research, creative generation, campaigns, reporting, and workspaces. Use a user API key in the Bearer Authorization header; keys inherit current user permissions. Download Markdown guides and the OpenAPI bundle from /api/v1/help/download.",
     contact={"name": "theLeadRouter.com", "url": "https://theleadrouter.com"},
     version="2.0.0-rc.1",
-    openapi_url="/api/v1/openapi.json",
-    docs_url="/api/v1/docs",
-    redoc_url="/api/v1/redoc",
+    openapi_url="/api/v1/openapi.json" if settings.PUBLIC_DOCS_ENABLED else None,
+    docs_url="/api/v1/docs" if settings.PUBLIC_DOCS_ENABLED else None,
+    redoc_url="/api/v1/redoc" if settings.PUBLIC_DOCS_ENABLED else None,
 )
 
 @app.exception_handler(InstallationError)
@@ -76,7 +81,20 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
-    if request.url.path not in {"/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"}:
+    if request.url.path.startswith("/uploads/"):
+        response.headers["Content-Security-Policy"] = (
+            "sandbox; "
+            "default-src 'none'; "
+            "img-src data: https: http:; "
+            "media-src https: http:; "
+            "style-src 'unsafe-inline'; "
+            "script-src 'none'; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'none'; "
+            "form-action 'none'"
+        )
+    elif request.url.path not in {"/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"}:
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self'; "
@@ -91,11 +109,114 @@ async def add_security_headers(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+def parse_trusted_proxies(raw_value: str) -> list[str]:
+    cleaned = (raw_value or "*").strip()
+    if cleaned == "*":
+        return ["*"]
+    hosts = [host.strip() for host in cleaned.split(",") if host.strip()]
+    return hosts or ["*"]
+
+
 # Railway terminates HTTPS at its reverse proxy before forwarding to the app.
 trusted_proxies = os.getenv("TRUSTED_PROXIES", "*")
-app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=[trusted_proxies] if trusted_proxies != "*" else ["*"])
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=parse_trusted_proxies(trusted_proxies))
+
+class _PayloadTooLarge(Exception):
+    pass
+
+
+class RequestBodyLimitMiddleware:
+    """Enforce bounded request body sizes (and require auth header on large uploads)
+    at the ASGI layer before FastAPI buffers JSON or spools multipart bodies to disk.
+    """
+
+    DEFAULT_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB for standard API/JSON routes
+    MEDIA_JSON_MAX_BYTES = 25 * 1024 * 1024  # 25 MiB for ad-remix / generated-ads
+    TEMPLATE_UPLOAD_MAX_BYTES = 55 * 1024 * 1024  # 55 MiB for template image uploads
+    UPLOAD_MAX_BYTES = 520 * 1024 * 1024  # 520 MiB for 500 MiB video + multipart overhead
+    BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+
+    def __init__(self, app):
+        self.app = app
+
+    @classmethod
+    def _route_policy(cls, path: str, has_auth: bool) -> tuple[int, bool]:
+        if path.startswith(("/api/v1/uploads", "/api/v1/creatives/uploads")):
+            return (cls.UPLOAD_MAX_BYTES, True)
+        if path.startswith("/api/v1/templates"):
+            return (cls.TEMPLATE_UPLOAD_MAX_BYTES, True)
+        if path.startswith(("/api/v1/ad-remix", "/api/v1/generated-ads")):
+            return (cls.MEDIA_JSON_MAX_BYTES if has_auth else cls.DEFAULT_MAX_BYTES, False)
+        return (cls.DEFAULT_MAX_BYTES, False)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("method") not in self.BODY_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        auth_value = headers.get(b"authorization", b"").strip()
+        has_auth = bool(auth_value)
+        path = scope.get("path", "")
+        max_bytes, require_auth_before_body = self._route_policy(path, has_auth)
+
+        if require_auth_before_body and not has_auth:
+            response = JSONResponse(
+                status_code=401,
+                content={"detail": "Not authenticated"},
+                headers={"Cache-Control": "no-store", "WWW-Authenticate": "Bearer"},
+            )
+            await response(scope, receive, send)
+            return
+
+        raw_length = headers.get(b"content-length")
+        if raw_length is not None:
+            try:
+                content_length = int(raw_length.decode("ascii").strip())
+            except (UnicodeDecodeError, ValueError):
+                content_length = None
+            if content_length is not None and content_length > max_bytes:
+                response = JSONResponse(
+                    status_code=413,
+                    content={"detail": "Request body too large"},
+                    headers={"Cache-Control": "no-store"},
+                )
+                await response(scope, receive, send)
+                return
+
+        received = 0
+        response_started = False
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message.get("type") == "http.request":
+                body = message.get("body", b"")
+                received += len(body)
+                if received > max_bytes:
+                    raise _PayloadTooLarge()
+            return message
+
+        async def tracked_send(message):
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracked_send)
+        except _PayloadTooLarge:
+            if not response_started:
+                response = JSONResponse(
+                    status_code=413,
+                    content={"detail": "Request body too large"},
+                    headers={"Cache-Control": "no-store"},
+                )
+                await response(scope, receive, send)
+
 
 app.add_middleware(TelemetryMiddleware)
+app.add_middleware(RequestBodyLimitMiddleware)
 
 # CORS origins from env var or defaults
 default_origins = [

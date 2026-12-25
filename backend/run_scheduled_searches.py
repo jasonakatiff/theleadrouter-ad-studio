@@ -28,10 +28,13 @@ from app.slices.rls import activate_system_rls, activate_workspace_rls, clear_rl
 from app.telemetry.instrumentation import install_instrumentation
 from app.telemetry.runtime import capture_exception, collector
 
+# Configure logging (keep httpx/httpcore at WARNING so query-string tokens are never logged)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 

@@ -9,15 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class AdSearchRequest(BaseModel):
-    query: str
-    platform: str = "facebook"
-    limit: int = 10
-    country: str = "US"
-    offset: int = 0
-    exclude_ids: List[str] = Field(default_factory=list)
-    negative_keywords: List[str] = Field(default_factory=list)
-    vertical_id: Optional[str] = None
-    search_type: str = "one_time"
+    query: str = Field(min_length=1, max_length=200)
+    platform: str = Field(default="facebook", min_length=1, max_length=32)
+    limit: int = Field(default=10, ge=1, le=100)
+    country: str = Field(default="US", min_length=2, max_length=8)
+    offset: int = Field(default=0, ge=0, le=20)
+    exclude_ids: List[str] = Field(default_factory=list, max_length=500)
+    negative_keywords: List[str] = Field(default_factory=list, max_length=100)
+    vertical_id: Optional[str] = Field(default=None, max_length=128)
+    search_type: str = Field(default="one_time", max_length=32)
     schedule_config: Optional[Dict[str, Any]] = None
 
 
@@ -74,8 +74,8 @@ class SavedSearchResponse(SavedSearchBase):
 
 
 class BrandScrapeCreate(BaseModel):
-    brand_name: str
-    page_url: str
+    brand_name: str = Field(min_length=1, max_length=120)
+    page_url: str = Field(min_length=1, max_length=1000)
 
 
 class BrandScrapedAdResponse(BaseModel):

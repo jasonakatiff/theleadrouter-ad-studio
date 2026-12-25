@@ -1,8 +1,8 @@
 """Templates, prompts, ad styles, ad remix, and copy generation routers for creative_studio."""
 
 import json
+import os
 from pathlib import Path
-import shutil
 import sys
 from typing import Annotated, Any, Dict, List, Optional
 import uuid
@@ -13,6 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
+from app.api.v1.uploads import ALLOWED_IMAGE_EXTENSIONS, MAX_IMAGE_SIZE
 from app.core.deps import require_permission
 from app.core.installation import InstallationError
 from app.database import get_db
@@ -112,35 +113,89 @@ def read_template_preview(
     return template
 
 
+def _is_valid_image_signature(ext: str, header: bytes) -> bool:
+    return {
+        ".png": header.startswith(b"\x89PNG\r\n\x1a\n"),
+        ".jpg": header.startswith(b"\xff\xd8\xff"),
+        ".jpeg": header.startswith(b"\xff\xd8\xff"),
+        ".gif": header.startswith((b"GIF87a", b"GIF89a")),
+        ".webp": len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP",
+    }.get(ext, False)
+
+
 @templates_router.post("/upload")
 async def upload_winning_ad(
     images: List[UploadFile] = File(Ellipsis),
     _current_user: User = Depends(require_permission("templates:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
+    if not images:
+        raise HTTPException(status_code=400, detail="At least one image file is required.")
+
+    validated = []
+    for image in images:
+        raw_name = image.filename or ""
+        if not raw_name or "\x00" in raw_name:
+            raise HTTPException(status_code=400, detail="Invalid filename.")
+
+        safe_name = os.path.basename(raw_name.replace("\\", "/")).strip()
+        if safe_name in {"", ".", ".."}:
+            raise HTTPException(status_code=400, detail="Invalid filename.")
+
+        ext = Path(safe_name).suffix.lower()
+        if ext not in ALLOWED_IMAGE_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid image type. Allowed types: {', '.join(sorted(ALLOWED_IMAGE_EXTENSIONS))}",
+            )
+
+        content = await image.read(MAX_IMAGE_SIZE + 1)
+        if not content or len(content) > MAX_IMAGE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Image must be between 1 byte and {MAX_IMAGE_SIZE // (1024 * 1024)} MB.",
+            )
+
+        if not _is_valid_image_signature(ext, content[:16]):
+            raise HTTPException(
+                status_code=400,
+                detail="File contents do not match the declared image format.",
+            )
+
+        validated.append((safe_name[:255], ext, content))
+
     upload_dir = _shim("app.api.v1.templates", "UPLOAD_DIR", UPLOAD_DIR)
     upload_dir.mkdir(parents=True, exist_ok=True)
     ws_id = require_workspace_id(ctx.workspace_id)
-    saved_ads = []
-    for image in images:
-        safe_name = Path(image.filename or "template.png").name
-        filename = f"template_{uuid.uuid4()}_{safe_name}"
-        file_path = upload_dir / filename
-        with file_path.open("wb") as buffer:
-            shutil.copyfileobj(image.file, buffer)
+    written_paths: List[Path] = []
+    saved_ads: List[WinningAd] = []
+    try:
+        for safe_name, ext, content in validated:
+            filename = f"template_{uuid.uuid4()}{ext}"
+            file_path = upload_dir / filename
+            with file_path.open("xb") as buffer:
+                buffer.write(content)
+            written_paths.append(file_path)
 
-        new_ad = WinningAd(
-            workspace_id=ws_id,
-            name=safe_name,
-            image_url=f"/uploads/{filename}",
-            filename=filename,
-            template_category="Uploaded",
-            design_style="Unknown",
-        )
-        ctx.db.add(new_ad)
+            new_ad = WinningAd(
+                workspace_id=ws_id,
+                name=safe_name,
+                image_url=f"/uploads/{filename}",
+                filename=filename,
+                template_category="Uploaded",
+                design_style="Unknown",
+            )
+            ctx.db.add(new_ad)
+            saved_ads.append(new_ad)
+
         ctx.db.commit()
-        ctx.db.refresh(new_ad)
-        saved_ads.append(new_ad)
+        for ad in saved_ads:
+            ctx.db.refresh(ad)
+    except Exception:
+        ctx.db.rollback()
+        for file_path in written_paths:
+            file_path.unlink(missing_ok=True)
+        raise
 
     return {
         "message": f"Successfully uploaded {len(saved_ads)} templates",
@@ -209,6 +264,7 @@ def get_prompt(
 @prompts_router.post("/", response_model=PromptResponse)
 def create_prompt(
     prompt: PromptCreate,
+    _current_user: User = Depends(require_permission("templates:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     ws_id = require_workspace_id(ctx.workspace_id)
@@ -233,6 +289,7 @@ def create_prompt(
 def update_prompt(
     prompt_id: str,
     prompt: PromptUpdate,
+    _current_user: User = Depends(require_permission("templates:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     db_prompt = ctx.db.scalar(
@@ -256,6 +313,7 @@ def update_prompt(
 @prompts_router.delete("/{prompt_id}")
 def delete_prompt(
     prompt_id: str,
+    _current_user: User = Depends(require_permission("templates:delete")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     db_prompt = ctx.db.scalar(
@@ -376,6 +434,7 @@ def get_ad_style(
 @ad_styles_router.post("/", response_model=AdStyleResponse)
 def create_ad_style(
     style: AdStyleCreate,
+    _current_user: User = Depends(require_permission("templates:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     ws_id = require_workspace_id(ctx.workspace_id)
@@ -400,6 +459,7 @@ def create_ad_style(
 def update_ad_style(
     style_id: str,
     style: AdStyleUpdate,
+    _current_user: User = Depends(require_permission("templates:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     db_style = ctx.db.scalar(
@@ -423,6 +483,7 @@ def update_ad_style(
 @ad_styles_router.delete("/{style_id}")
 def delete_ad_style(
     style_id: str,
+    _current_user: User = Depends(require_permission("templates:delete")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     db_style = ctx.db.scalar(

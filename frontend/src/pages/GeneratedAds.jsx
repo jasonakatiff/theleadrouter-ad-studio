@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Download, Trash2, Search, Filter, CheckSquare, Square, FileDown, ExternalLink, FileText, Image, LayoutGrid, List, Film } from 'lucide-react';
 import { useBrands } from '../context/BrandContext';
 import { resolveMediaUrl } from '../utils/mediaUrl';
+import { safeMediaHref } from '../utils/safeUrl';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
@@ -726,7 +727,7 @@ export default function GeneratedAds() {
 
                                         {/* Download Button */}
                                         <a
-                                            href={viewedImage.media_type === 'video' ? viewedImage.video_url : viewedImage.image_url}
+                                            href={safeMediaHref(viewedImage.media_type === 'video' ? viewedImage.video_url : viewedImage.image_url) || undefined}
                                             download={`ad-${viewedImage.size_name || 'media'}-${Date.now()}.${viewedImage.media_type === 'video' ? 'mp4' : 'png'}`}
                                             target="_blank"
                                             rel="noopener noreferrer"

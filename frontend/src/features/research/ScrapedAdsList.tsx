@@ -1,3 +1,4 @@
+import { safeExternalUrl } from '../../utils/safeUrl';
 import type {
   AggregatedPageSummary,
   BlacklistPageEntry,
@@ -171,14 +172,16 @@ export function AggregatedAdsPanel({
                                     Seen {seenCount}x
                                   </span>
                                 </div>
-                                <a
-                                  href={ad.ad_link}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-highlight hover:text-highlight"
-                                >
-                                  View Ad →
-                                </a>
+                                {safeExternalUrl(ad.ad_link) && (
+                                  <a
+                                    href={safeExternalUrl(ad.ad_link) ?? undefined}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-highlight hover:text-highlight"
+                                  >
+                                    View Ad →
+                                  </a>
+                                )}
                               </div>
                             </div>
                           );
@@ -366,14 +369,16 @@ export function ScrapedAdsList({
                             {ad.start_date ? new Date(ad.start_date).toLocaleDateString() : '-'}
                           </td>
                           <td className="px-4 py-2 text-sm whitespace-nowrap">
-                            <a
-                              href={ad.ad_link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-highlight hover:text-highlight"
-                            >
-                              View
-                            </a>
+                            {safeExternalUrl(ad.ad_link) && (
+                              <a
+                                href={safeExternalUrl(ad.ad_link) ?? undefined}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-highlight hover:text-highlight"
+                              >
+                                View
+                              </a>
+                            )}
                           </td>
                         </tr>
                       ))}

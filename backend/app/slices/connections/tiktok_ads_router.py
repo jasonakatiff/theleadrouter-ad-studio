@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
@@ -177,16 +177,24 @@ async def oauth_callback(
     if isinstance(advertiser_ids, str):
         advertiser_ids = [advertiser_ids]
     advertiser_ids = [str(a) for a in advertiser_ids if str(a)]
-    if not advertiser_ids or not tokens.get("refresh_token") or not tokens.get("access_token"):
-        raise HTTPException(status_code=400, detail="TikTok OAuth did not return an advertiser and renewable tokens.")
+    if not advertiser_ids or not tokens.get("access_token"):
+        raise HTTPException(status_code=400, detail="TikTok OAuth did not return an advertiser and access token.")
 
     ws_id = require_workspace_id(
         resolve_oauth_callback_workspace(db, user_id, x_workspace_id or state_ws_id)
     )
     select_required = len(advertiser_ids) > 1
+    refresh_token = tokens.get("refresh_token")
+    expires_in = tokens.get("expires_in")
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(seconds=int(expires_in))
+        if isinstance(expires_in, (int, float)) and expires_in > 0
+        else None
+    )
     values = {
-        "encrypted_refresh_token": encrypt_token(tokens["refresh_token"]),
+        "encrypted_refresh_token": encrypt_token(refresh_token) if refresh_token else "",
         "encrypted_access_token": encrypt_token(tokens["access_token"]),
+        "access_token_expires_at": expires_at,
     }
     with_workspace(db.query(TikTokAdsConnection), ws_id, TikTokAdsConnection).filter(
         TikTokAdsConnection.user_id == user_id
@@ -335,6 +343,12 @@ async def create_campaign(
     _perm: User = Depends(require_permission("campaigns:write")),
 ):
     _require_confirmed(body.confirm)
+    max_daily_budget = settings.MAX_DAILY_BUDGET_CENTS / 100.0
+    if max_daily_budget > 0 and body.daily_budget > max_daily_budget:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Daily budget ({body.daily_budget}) exceeds server maximum ({max_daily_budget:.2f}).",
+        )
     connection = _active_connection(ctx.db, ctx.workspace_id, getattr(ctx.user, "id"))
     _require_configured()
     try:
@@ -679,6 +693,7 @@ async def update_campaign_budget(
         previous_budget_minor=previous_budget_minor,
         min_daily_budget_minor=None,
         confirm_large_delta=body.confirm_large_delta,
+        max_daily_budget_minor=settings.MAX_DAILY_BUDGET_CENTS,
     )
 
     intent = begin_mutation_intent(

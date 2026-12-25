@@ -413,7 +413,9 @@ async def test_concurrent_request_contexts_are_isolated():
         await asyncio.sleep(0.01)
         return {"first": first, "last": trace_context.get()["trace_id"]}
 
-    async with httpx.AsyncClient(app=app, base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         results = await asyncio.gather(
             *[client.get("/test-concurrent") for _ in range(5)]
         )

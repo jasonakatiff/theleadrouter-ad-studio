@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { safeExternalUrl } from '../utils/safeUrl';
 
 const AdCard = ({ ad, onSave }) => {
     const analysis = ad.analysis || {};
@@ -27,7 +28,9 @@ const AdCard = ({ ad, onSave }) => {
     const showVideoIndicator = isMarkedAsVideo || isVideoUrl;
 
     // Get the preview URL (library link for clicking through)
-    const previewUrl = ad.video_url || `https://www.facebook.com/ads/library/?id=${ad.external_id}`;
+    const previewUrl =
+        safeExternalUrl(ad.video_url) ||
+        `https://www.facebook.com/ads/library/?id=${encodeURIComponent(ad.external_id || '')}`;
 
     // Parse ad copy to extract body and potentially headline
     const rawCopy = ad.ad_copy || '';

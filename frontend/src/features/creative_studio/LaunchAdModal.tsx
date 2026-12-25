@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Download, FileText, Image } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { safeMediaHref } from '../../utils/safeUrl';
 import type { CopyVariation, GeneratedImageItem } from './types';
 
 export interface LaunchAdModalProps {
@@ -165,7 +166,7 @@ export function LaunchAdModal({
 
               <div className="space-y-3">
                 <a
-                  href={viewedImage.url}
+                  href={safeMediaHref(viewedImage.url) || undefined}
                   download={`ad-${viewedImage.size}.png`}
                   target="_blank"
                   rel="noopener noreferrer"
