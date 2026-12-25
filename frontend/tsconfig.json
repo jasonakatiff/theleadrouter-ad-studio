@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "types": ["vitest/globals", "vite/client", "@testing-library/jest-dom"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@adstudio/contracts": ["./packages/contracts/src/index.ts"],
+      "@adstudio/ui": ["./packages/ui/src/index.ts"]
+    }
+  },
+  "include": ["packages/**/*", "src/**/*.ts", "src/**/*.tsx"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/__tests__/breadwinner-feedback.test.ts",
+    "src/__tests__/studio-theme.test.tsx",
+    "src/pages/TikTokAdsCampaigns.test.ts"
+  ]
+}

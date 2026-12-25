@@ -86,6 +86,12 @@ def _session_engine(db: Session):
 @contextmanager
 def isolated_db_session(db: Session):
     """Open a separate short-lived session on the same Postgres engine without committing `db`."""
+    from app.slices.rls import (
+        activate_system_rls,
+        activate_workspace_rls,
+        clear_rls_context,
+    )
+
     eng = _session_engine(db)
     if eng is None:
         yield None
@@ -93,9 +99,18 @@ def isolated_db_session(db: Session):
     factory = sessionmaker(bind=eng, autocommit=False, autoflush=False)
     session = factory()
     try:
+        info = getattr(db, "info", None) or {}
+        mode = info.get("_adstudio_rls_mode")
+        if mode == "workspace" and info.get("_adstudio_rls_workspace_id"):
+            activate_workspace_rls(session, info["_adstudio_rls_workspace_id"])
+        elif mode == "system":
+            activate_system_rls(session)
         yield session
     finally:
-        session.close()
+        try:
+            clear_rls_context(session)
+        finally:
+            session.close()
 
 
 def lock_mutation_key(db: Session, owner_id: str, request_key: str) -> None:
@@ -264,10 +279,14 @@ def begin_mutation_intent(
     new_status: Optional[str] = None,
     previous_budget_minor: Optional[int] = None,
     new_budget_minor: Optional[int] = None,
+    workspace_id: Optional[str] = None,
 ) -> MutationIntent:
     """Persist a durable status='pending' mutation intent BEFORE dispatching the provider write."""
+    info = getattr(db, "info", None) or {}
+    resolved_ws = workspace_id or info.get("_adstudio_rls_workspace_id") or "default"
     intent_id = str(uuid4())
     row = DeliveryMutation(
+        workspace_id=resolved_ws,
         id=intent_id,
         platform=platform,
         owner_id=owner_id,
@@ -438,8 +457,12 @@ def record_mutation(
     new_status: Optional[str] = None,
     previous_budget_minor: Optional[int] = None,
     new_budget_minor: Optional[int] = None,
+    workspace_id: Optional[str] = None,
 ) -> DeliveryMutation:
+    info = getattr(db, "info", None) or {}
+    resolved_ws = workspace_id or info.get("_adstudio_rls_workspace_id") or "default"
     row = DeliveryMutation(
+        workspace_id=resolved_ws,
         platform=platform,
         owner_id=owner_id,
         actor_id=actor_id,

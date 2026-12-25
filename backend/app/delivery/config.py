@@ -1,12 +1,6 @@
 import os
 
-WORKER_ENABLED = (
-    os.getenv(
-        "DELIVERY_WORKER_ENABLED",
-        "true" if os.getenv("RAILWAY_ENVIRONMENT_NAME") else "false",
-    ).lower()
-    == "true"
-)
+WORKER_ENABLED = os.getenv("DELIVERY_WORKER_ENABLED", "false").lower() == "true"
 WORKER_INTERVAL = 1
 LOCK_KEYS = {"posting": 195558001, "sync": 195558002}
 READ_DEADLINE_SECONDS = 900

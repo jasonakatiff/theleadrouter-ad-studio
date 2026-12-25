@@ -168,6 +168,9 @@ def enqueue_sync(db, account_id, user_id):
 
 
 def claim_sync_job(db, worker_id):
+    from app.slices.rls import activate_system_rls
+
+    activate_system_rls(db)
     if not worker_id or len(worker_id) > 120:
         raise ValueError("Worker ID must contain 1–120 characters")
     while True:
@@ -214,6 +217,9 @@ class LeaseLost(Exception):
 
 
 def checked_lease(db, lease):
+    from app.slices.rls import activate_system_rls
+
+    activate_system_rls(db)
     hint = db.get(AccountSyncJob, lease["id"])
     if hint is None:
         raise LeaseLost()

@@ -1,0 +1,12 @@
+[project]
+name = "theleadrouter-ad-studio-workspace"
+version = "2.0.0rc1"
+description = "Monorepo workspace configuration and engineering gate tooling for theLeadRouter Ad Studio"
+requires-python = ">=3.11"
+
+[tool.adstudio_monorepo]
+python_packages_dir = "packages/py"
+ts_packages_dir = "packages/ts"
+backend_slices_dir = "backend/app/slices"
+frontend_slices_dir = "frontend/src/features"
+max_production_file_lines = 1000

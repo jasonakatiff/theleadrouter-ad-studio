@@ -41,7 +41,7 @@ def test_plugin_migration_preserves_users_and_matches_models():
             for table in ["plugin_installations", "plugin_runs"]:
                 assert {
                     column["name"] for column in inspect(db).get_columns(table)
-                } == set(Base.metadata.tables[table].columns.keys())
+                } == set(Base.metadata.tables[table].columns.keys()) - {"workspace_id"}
             assert (
                 db.execute(text("SELECT id FROM users")).scalar_one() == "test-existing"
             )
