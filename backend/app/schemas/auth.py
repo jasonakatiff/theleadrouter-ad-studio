@@ -1,6 +1,19 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
 from typing import Optional, List
 from datetime import datetime
+from app.core.installation import MIN_OWNER_PASSWORD_LENGTH, MAX_OWNER_PASSWORD_BYTES
+
+
+def _validate_password_policy(value: str) -> str:
+    if len(value) < MIN_OWNER_PASSWORD_LENGTH:
+        raise ValueError(
+            f"Password must be at least {MIN_OWNER_PASSWORD_LENGTH} characters long"
+        )
+    if len(value.encode("utf-8")) > MAX_OWNER_PASSWORD_BYTES:
+        raise ValueError(
+            f"Password must be at most {MAX_OWNER_PASSWORD_BYTES} bytes long"
+        )
+    return value
 
 
 # Token schemas
@@ -28,12 +41,24 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     password: str
 
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        return _validate_password_policy(value)
+
 
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     name: Optional[str] = None
     password: Optional[str] = None
     is_active: Optional[bool] = None
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return _validate_password_policy(value)
 
 
 class UserRoleUpdate(BaseModel):

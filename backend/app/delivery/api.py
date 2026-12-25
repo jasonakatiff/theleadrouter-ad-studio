@@ -276,6 +276,12 @@ def launch(
     adset = db.get(FacebookAdSet, data.local_adset_id)
     if not adset or not adset.fb_adset_id:
         problem(422, "ADSET_REQUIRED", "Save the Facebook ad set before queueing ads")
+    if (
+        adset.created_by_id
+        and adset.created_by_id != user.id
+        and not user.has_role("admin")
+    ):
+        problem(403, "ADSET_OWNER_REQUIRED", "Ad set belongs to another buyer")
     account_id = verify_meta_account_access_for_enqueue(db, user, data.account_id)
     from app.creatives.models import CreativeAsset
     from app.creatives.service import lock_asset, snapshot

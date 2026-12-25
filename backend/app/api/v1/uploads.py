@@ -1,13 +1,15 @@
 from app.telemetry.runtime import capture_exception
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Request
+import asyncio
 import os
 import shutil
 import uuid
 from typing import BinaryIO, Dict, Union
 from pathlib import Path
 from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.models import User
-from app.core.deps import get_current_active_user
+from app.core.deps import require_permission
 
 router = APIRouter()
 
@@ -72,6 +74,23 @@ def get_s3_client():
     return _s3_client
 
 
+def _put_to_r2_sync(client, file_data: Union[bytes, BinaryIO], filename: str, content_type: str) -> None:
+    if isinstance(file_data, (bytes, bytearray)):
+        client.put_object(
+            Bucket=settings.R2_BUCKET_NAME,
+            Key=filename,
+            Body=file_data,
+            ContentType=content_type,
+        )
+    else:
+        client.upload_fileobj(
+            file_data,
+            settings.R2_BUCKET_NAME,
+            filename,
+            ExtraArgs={"ContentType": content_type},
+        )
+
+
 async def upload_to_r2(file_data: Union[bytes, BinaryIO], filename: str, content_type: str) -> str:
     """Upload file to Cloudflare R2 and return public URL."""
     client = get_s3_client()
@@ -79,29 +98,14 @@ async def upload_to_r2(file_data: Union[bytes, BinaryIO], filename: str, content
         raise HTTPException(status_code=500, detail="R2 storage not configured")
 
     try:
-        if isinstance(file_data, (bytes, bytearray)):
-            client.put_object(
-                Bucket=settings.R2_BUCKET_NAME,
-                Key=filename,
-                Body=file_data,
-                ContentType=content_type,
-            )
-        else:
-            client.upload_fileobj(
-                file_data,
-                settings.R2_BUCKET_NAME,
-                filename,
-                ExtraArgs={"ContentType": content_type},
-            )
+        await asyncio.to_thread(_put_to_r2_sync, client, file_data, filename, content_type)
         return f"{settings.R2_PUBLIC_URL}/{filename}"
     except Exception as e:
         capture_exception(e, "uploads.upload_to_r2")
         raise HTTPException(status_code=500, detail="Failed to upload file to storage")
 
 
-async def upload_to_local(file_data: Union[bytes, BinaryIO], filename: str) -> str:
-    """Upload file to local filesystem and return relative URL."""
-    file_path = UPLOAD_DIR / filename
+def _write_local_sync(file_path: Path, file_data: Union[bytes, BinaryIO]) -> None:
     try:
         with open(file_path, "wb") as buffer:
             if isinstance(file_data, (bytes, bytearray)):
@@ -111,11 +115,22 @@ async def upload_to_local(file_data: Union[bytes, BinaryIO], filename: str) -> s
     except OSError:
         file_path.unlink(missing_ok=True)
         raise
+
+
+async def upload_to_local(file_data: Union[bytes, BinaryIO], filename: str) -> str:
+    """Upload file to local filesystem and return relative URL."""
+    file_path = UPLOAD_DIR / filename
+    await asyncio.to_thread(_write_local_sync, file_path, file_data)
     return f"{settings.PUBLIC_API_URL}/uploads/{filename}"
 
 
 @router.post("/", response_model=Dict[str, str])
-async def upload_file(file: UploadFile = File(...), current_user: User = Depends(get_current_active_user)):
+@limiter.limit("30/minute")
+async def upload_file(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_permission("ads:write")),
+):
     try:
         raw_filename = file.filename or ""
         if not raw_filename or "\x00" in raw_filename:

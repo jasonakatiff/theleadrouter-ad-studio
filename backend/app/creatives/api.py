@@ -305,20 +305,38 @@ def analyze(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("campaigns:write")),
 ):
-    asset = get_asset(db, asset_id, user)
+    # Read target metadata without holding a transaction advisory lock across external I/O
+    asset = db.get(CreativeAsset, asset_id, populate_existing=True)
+    if not asset or asset.archived_at:
+        problem(404, "NOT_FOUND", "Creative not found")
     if asset.analysis_status == "ready":
         return asset_json(db, asset, user)
+    media_url = asset.media_url
+    media_type = asset.media_type
+    db.commit()
+
+    # Perform slow media download and Gemini analysis outside any open DB transaction/lock
     try:
-        values = analyze_media(asset.media_url, asset.media_type)
+        values = analyze_media(media_url, media_type)
         values["talent_gender"] = None
-        asset.metadata_values = CreativeMetadata.model_validate(values).model_dump()
+        validated_metadata = CreativeMetadata.model_validate(values).model_dump()
     except Exception as error:
         capture_exception(error, "creatives.analyze")
+        error_msg = failure_message(error)
+        asset = get_asset(db, asset_id, user)
+        if asset.analysis_status == "ready":
+            return asset_json(db, asset, user)
         asset.analysis_status = "failed"
-        asset.analysis_error = failure_message(error)
+        asset.analysis_error = error_msg
         event(db, asset, user.id, "analysis_failed")
         db.commit()
         problem(502, "ANALYSIS_FAILED", asset.analysis_error)
+
+    # Re-acquire brief advisory lock only to persist the completed result
+    asset = get_asset(db, asset_id, user)
+    if asset.analysis_status == "ready":
+        return asset_json(db, asset, user)
+    asset.metadata_values = validated_metadata
     asset.metadata_revision += 1
     asset.analysis_status, asset.analysis_error = "ready", None
     asset.analyzed_by_id, asset.analyzed_at, asset.analysis_model = (

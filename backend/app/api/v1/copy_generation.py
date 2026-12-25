@@ -1,10 +1,11 @@
 from app.telemetry.runtime import capture_exception
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from app.services.generation_provider import generate_gemini_text
 from app.services.provider_settings import require_provider_key
 from app.core.installation import InstallationError
+from app.core.rate_limit import limiter
 from app.database import get_db
 from sqlalchemy.orm import Session
 import json
@@ -32,31 +33,37 @@ class FieldRegenerationRequest(BaseModel):
     campaignDetails: Dict[str, str]
 
 @router.post("/generate")
-async def generate_copy(request: CopyGenerationRequest, current_user: User = Depends(require_permission("ads:write")), db: Session = Depends(get_db)):
+@limiter.limit("20/minute")
+async def generate_copy(
+    request: Request,
+    payload: CopyGenerationRequest,
+    current_user: User = Depends(require_permission("ads:write")),
+    db: Session = Depends(get_db),
+):
     """Generate ad copy variations using Gemini AI"""
     
     require_provider_key("gemini", db)
     
     try:
         # Build the prompt
-        count = request.variationCount
+        count = payload.variationCount
         prompt = f"""You are an expert ad copywriter. Generate {count} variations of ad copy for a Facebook/Instagram ad campaign.
 
-BRAND VOICE: {request.brand.get('voice', 'Professional and friendly')}
+BRAND VOICE: {payload.brand.get('voice', 'Professional and friendly')}
 
-PRODUCT: {request.product.get('name')}
-{f"Description: {request.product.get('description')}" if request.product.get('description') else ''}
+PRODUCT: {payload.product.get('name')}
+{f"Description: {payload.product.get('description')}" if payload.product.get('description') else ''}
 
 TARGET AUDIENCE:
-- Demographics: {request.profile.get('demographics', 'General audience')}
-- Pain Points: {request.profile.get('pain_points', 'Not specified')}
-- Goals: {request.profile.get('goals', 'Not specified')}
+- Demographics: {payload.profile.get('demographics', 'General audience')}
+- Pain Points: {payload.profile.get('pain_points', 'Not specified')}
+- Goals: {payload.profile.get('goals', 'Not specified')}
 
 CAMPAIGN DETAILS:
-- Offer: {request.campaignDetails.get('offer')}
-- Key Messaging: {request.campaignDetails.get('messaging')}
+- Offer: {payload.campaignDetails.get('offer')}
+- Key Messaging: {payload.campaignDetails.get('messaging')}
 
-TEMPLATE STYLE: {request.template.get('design_style', 'Modern and clean') if request.template else 'Modern and clean'}
+TEMPLATE STYLE: {payload.template.get('design_style', 'Modern and clean') if payload.template else 'Modern and clean'}
 
 BODY COPY STYLES (vary across variations):
 1. BULLET POINTS WITH EMOJIS: Use 2-4 bullet points with emojis at the start
@@ -97,8 +104,8 @@ Return ONLY valid JSON in this exact format:
 }}"""
 
         # Use custom prompt if provided
-        if request.customPrompt:
-            prompt = request.customPrompt
+        if payload.customPrompt:
+            prompt = payload.customPrompt
         
         # Generate with Gemini
         response_text = await generate_gemini_text(prompt, db)
@@ -131,7 +138,13 @@ Return ONLY valid JSON in this exact format:
         raise HTTPException(status_code=502, detail="The provider returned unusable copy. Try adjusting the prompt.") from None
 
 @router.post("/regenerate-field")
-async def regenerate_field(request: FieldRegenerationRequest, current_user: User = Depends(require_permission("ads:write")), db: Session = Depends(get_db)):
+@limiter.limit("30/minute")
+async def regenerate_field(
+    request: Request,
+    payload: FieldRegenerationRequest,
+    current_user: User = Depends(require_permission("ads:write")),
+    db: Session = Depends(get_db),
+):
     """Regenerate a specific field (headline, body, or cta)"""
     
     require_provider_key("gemini", db)
@@ -143,21 +156,21 @@ async def regenerate_field(request: FieldRegenerationRequest, current_user: User
             "cta": "Generate a new call-to-action (under 20 characters)"
         }
         
-        prompt = f"""You are an expert ad copywriter. {field_prompts.get(request.field, 'Generate new copy')}.
+        prompt = f"""You are an expert ad copywriter. {field_prompts.get(payload.field, 'Generate new copy')}.
 
-BRAND VOICE: {request.brand.get('voice', 'Professional and friendly')}
-PRODUCT: {request.product.get('name')}
-TARGET AUDIENCE: {request.profile.get('demographics', 'General audience')}
-CAMPAIGN: {request.campaignDetails.get('offer')}
+BRAND VOICE: {payload.brand.get('voice', 'Professional and friendly')}
+PRODUCT: {payload.product.get('name')}
+TARGET AUDIENCE: {payload.profile.get('demographics', 'General audience')}
+CAMPAIGN: {payload.campaignDetails.get('offer')}
 
-Current {request.field}: {request.currentValue}
+Current {payload.field}: {payload.currentValue}
 
 Generate a DIFFERENT, fresh variation that:
 1. Matches the brand voice
 2. Is compelling and conversion-focused
 3. Follows the character limits
 
-Return ONLY the new {request.field} text, nothing else."""
+Return ONLY the new {payload.field} text, nothing else."""
 
         response_text = await generate_gemini_text(prompt, db)
         
