@@ -21,7 +21,6 @@ const GOAL_NAMES = {
     REACH: 'Reach',
     POST_ENGAGEMENT: 'Post engagement',
     THRUPLAY: 'ThruPlay',
-    VIDEO_VIEWS: 'Video views',
 };
 
 export default function AdSetStep({ onNext, onBack }) {

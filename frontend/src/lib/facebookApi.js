@@ -1,27 +1,13 @@
 import { deliveryRequest, DELIVERY_POLL_MS } from './delivery';
 import { MEDIA_EXTENSIONS, buildAdSetsPayload } from './campaignWizard';
+import { authenticatedFetch } from './authFetch';
 // Facebook Marketing API Integration Service
 // Now proxies through our backend with authentication
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1') + '/facebook';
 
-// Helper to get auth headers from localStorage
-const getAuthHeaders = () => {
-    const token = localStorage.getItem('accessToken');
-    return token ? { 'Authorization': `Bearer ${token}` } : {};
-};
-
-// Authenticated fetch wrapper
-const authFetch = async (url, options = {}) => {
-    const response = await fetch(url, {
-        ...options,
-        headers: {
-            ...options.headers,
-            ...getAuthHeaders(),
-        },
-    });
-    return response;
-};
+// Authenticated fetch wrapper (automatically refreshes once on 401)
+const authFetch = async (url, options = {}) => authenticatedFetch(url, options);
 
 /**
  * Get all ad accounts accessible by the access token

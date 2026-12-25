@@ -133,6 +133,53 @@ def expire_runs(db, installation_id):
     )
 
 
+def prune_finished_runs(db, user_id):
+    """Prune old finished plugin runs so completed history never permanently blocks new runs."""
+    cutoff = now() - timedelta(seconds=limits.RUN_RETENTION_SECONDS)
+    old_ids = [
+        run_id
+        for (run_id,) in db.query(PluginRun.id)
+        .join(PluginInstallation)
+        .filter(
+            PluginInstallation.user_id == user_id,
+            PluginRun.status.notin_(PENDING),
+            or_(
+                PluginRun.completed_at <= cutoff,
+                and_(PluginRun.completed_at.is_(None), PluginRun.created_at <= cutoff),
+            ),
+        )
+        .all()
+    ]
+    if old_ids:
+        db.query(PluginRun).filter(PluginRun.id.in_(old_ids)).delete(
+            synchronize_session=False
+        )
+    total = (
+        db.query(PluginRun)
+        .join(PluginInstallation)
+        .filter(PluginInstallation.user_id == user_id)
+        .count()
+    )
+    if total >= limits.MAX_RUNS:
+        excess = total - limits.MAX_RUNS + 1
+        oldest_finished = [
+            run_id
+            for (run_id,) in db.query(PluginRun.id)
+            .join(PluginInstallation)
+            .filter(
+                PluginInstallation.user_id == user_id,
+                PluginRun.status.notin_(PENDING),
+            )
+            .order_by(PluginRun.created_at.asc(), PluginRun.id.asc())
+            .limit(excess)
+            .all()
+        ]
+        if oldest_finished:
+            db.query(PluginRun).filter(PluginRun.id.in_(oldest_finished)).delete(
+                synchronize_session=False
+            )
+
+
 def cancel_pending(db, row):
     db.query(PluginRun).filter(
         PluginRun.installation_id == row.id, PluginRun.status.in_(PENDING)
@@ -285,6 +332,7 @@ def create_run(db, user, plugin_id, body):
         db.commit()
         return result, 200
     expire_runs(db, installation.id)
+    prune_finished_runs(db, user.id)
     if (
         db.query(PluginRun)
         .join(PluginInstallation)

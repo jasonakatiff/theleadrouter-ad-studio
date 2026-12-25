@@ -1,5 +1,18 @@
 # Changelog
 
+## Meta, Google Ads, TikTok, Lead Router, and Plugin P2 hardening — unreleased
+
+- Stop unfinished personal Meta OAuth account selection from silently falling back to a shared workspace token, and wipe personal rows cleanly on disconnect.
+- Paginate Meta OAuth ad account discovery past 200 accounts and remove revoked rows on reconnect.
+- Mark single inaccessible Meta ads as INACCESSIBLE during status imports instead of aborting the whole account sync.
+- Add admin-only retry/abandon resolution for pre-ad posting jobs stuck in needs_reconciliation, and allow reconciliation of jobs that reused an existing creative.
+- Move Meta lookup cache network calls outside DB transactions and stop caching partial/errored audience, Instagram, or page lists.
+- Treat Meta rate-limit codes 80000, 80003, and 80014 as transient, stop double-counting overlapping Meta pixel/standard conversions, preserve video creative descriptions, and remove the unsupported VIDEO_VIEWS goal.
+- Retry transient errors during Meta metadata sync with exponential backoff instead of failing immediately.
+- Only deactivate Google Ads connections on `invalid_grant`, and propagate rotated TikTok refresh tokens to all sibling advertiser rows from the same grant.
+- Share one single-flight 401 JWT refresh helper across frontend Meta, delivery, and creative API clients.
+- Skip and log malformed individual Lead Router campaign rows instead of returning 502 for the entire list, and prune old finished plugin runs so plugins never lock out after 2,000 runs.
+
 ## Google Ads, TikTok Ads, scheduler, and async offload P1 fixes — unreleased
 
 - Create Google Ads budget, campaign, ad group, and keywords in one atomic mutate request with explicit EU political advertising declaration, dedicated non-shared budgets, RPC timeouts, and threadpool offloading.

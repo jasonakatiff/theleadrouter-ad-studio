@@ -56,6 +56,7 @@ from app.delivery.schemas import (
     MetaStatusMutationRequest,
     ReconcileRequest,
     ReportViewPayload,
+    ResolveEarlyRequest,
     RetryRequest,
 )
 from app.delivery.recovery import retry_job
@@ -593,6 +594,62 @@ def reconcile(
                 "The Facebook account, ad set, creative and launch marker must all match",
             )
         persist_ad(db, job, data.fb_ad_id)
+        return job_json(job)
+
+
+@router.post(
+    "/jobs/{job_id}/resolve",
+    responses={
+        200: {"model": docs.DeliveryJobResult},
+        **docs.NOT_FOUND,
+        **docs.CONFLICT,
+    },
+    description="Admin only. Retry or abandon a needs_reconciliation job stuck at an earlier "
+    "stage (before ad creation, with no ad_id recorded). Stage ad still requires /reconcile.",
+)
+def resolve_early_reconciliation(
+    job_id: str,
+    data: ResolveEarlyRequest,
+    user: User = Depends(require_role("admin")),
+):
+    with worker_session(engine, "posting") as db:
+        if db is None:
+            problem(
+                409,
+                "WORKER_BUSY",
+                "A posting operation is in progress; try again shortly",
+            )
+        job = owned_job(db, user, job_id, lock=True)
+        if (
+            job.status != "needs_reconciliation"
+            or job.stage == "ad"
+            or job.results.get("ad_id")
+        ):
+            problem(
+                409,
+                "NOT_RESOLVABLE",
+                "Only pre-ad needs_reconciliation jobs can be retried or abandoned here",
+            )
+        now = utcnow()
+        if data.action == "abandon":
+            job.status = "cancelled"
+            job.finished_at = now
+            job.retry_allowed = False
+            job.failure_id = None
+        else:
+            job.status = "queued"
+            job.available_at = now
+            job.finished_at = None
+            job.retry_started_at = None
+            if job.stage != "video_ready":
+                job.stage_started_at = None
+            job.write_failures = 0
+            job.read_failures = 0
+            job.error_code = job.error_message = None
+            job.provider_error_code = job.provider_error_subcode = None
+            job.retry_allowed = False
+            job.failure_id = None
+        db.commit()
         return job_json(job)
 
 

@@ -165,10 +165,21 @@ async def meta_oauth_callback(
     encrypted_token = encrypt_token(token_data["access_token"])
     expires_in = token_data.get("expires_in")
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in) if isinstance(expires_in, (int, float)) else None
-    select_required = len(accounts) > 1
-    db.query(MetaAdsConnection).filter(MetaAdsConnection.user_id == user_id).update(
-        {MetaAdsConnection.is_active: False}, synchronize_session="fetch"
-    )
+    granted_account_ids = {
+        str(account.get("id") or "")
+        for account in accounts
+        if account.get("id")
+    }
+    select_required = len(granted_account_ids) > 1
+    # Remove any stale personal rows no longer present in the latest OAuth grant.
+    existing_rows = db.query(MetaAdsConnection).filter(
+        MetaAdsConnection.user_id == user_id
+    ).all()
+    for row in existing_rows:
+        if row.ad_account_id not in granted_account_ids:
+            db.delete(row)
+        else:
+            row.is_active = False
     for account in accounts:
         account_id = str(account.get("id") or "")
         if not account_id:
@@ -184,11 +195,7 @@ async def meta_oauth_callback(
         connection.encrypted_access_token = encrypted_token
         connection.access_token_expires_at = expires_at
         connection.is_active = not select_required
-    revive_failed_syncs_for_user(
-        db,
-        user_id,
-        [str(account.get("id") or "") for account in accounts if account.get("id")],
-    )
+    revive_failed_syncs_for_user(db, user_id, list(granted_account_ids))
     db.commit()
 
     redirect = RedirectResponse(
@@ -257,8 +264,8 @@ def disconnect_meta_connection(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    db.query(MetaAdsConnection).filter(MetaAdsConnection.user_id == current_user.id).update(
-        {MetaAdsConnection.is_active: False}, synchronize_session="fetch"
+    db.query(MetaAdsConnection).filter(MetaAdsConnection.user_id == current_user.id).delete(
+        synchronize_session="fetch"
     )
     db.commit()
     return {"message": "Disconnected"}
@@ -402,7 +409,16 @@ def create_ad(
     from app.delivery.api import job_json, problem
     account_id = verify_meta_account_access_for_enqueue(db, current_user, ad_account_id)
     try:
-        return job_json(enqueue(db, current_user.id, idempotency_key, account_id, 'ad', ad.model_dump()))
+        return job_json(
+            enqueue(
+                db,
+                current_user.id,
+                idempotency_key,
+                account_id,
+                'ad',
+                {**ad.model_dump(), 'reused_creative': True},
+            )
+        )
     except ValueError as error:
         db.rollback()
         problem(409, 'SUBMISSION_CONFLICT', str(error))

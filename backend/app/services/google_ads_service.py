@@ -72,18 +72,22 @@ async def get_valid_access_token(
         )
     except GoogleOAuthError as exc:
         capture_exception(exc, "google_ads_service.get_valid_access_token")
-        connection.is_active = False
-        if isolate_commit:
-            from app.delivery.mutations import isolated_db_session
+        # Only deactivate the user's connection when Google explicitly revokes
+        # the grant (`invalid_grant`). Transient outages or 5xx responses must
+        # not disconnect the user.
+        if getattr(exc, "error_code", None) == "invalid_grant":
+            connection.is_active = False
+            if isolate_commit:
+                from app.delivery.mutations import isolated_db_session
 
-            with isolated_db_session(db) as iso:
-                if iso is not None and getattr(connection, "id", None):
-                    persisted = iso.get(GoogleAdsConnection, connection.id)
-                    if persisted is not None:
-                        persisted.is_active = False
-                        iso.commit()
-        else:
-            db.commit()
+                with isolated_db_session(db) as iso:
+                    if iso is not None and getattr(connection, "id", None):
+                        persisted = iso.get(GoogleAdsConnection, connection.id)
+                        if persisted is not None:
+                            persisted.is_active = False
+                            iso.commit()
+            else:
+                db.commit()
         raise GoogleAdsConnectionError(str(exc)) from exc
 
     access_token = refreshed["access_token"]

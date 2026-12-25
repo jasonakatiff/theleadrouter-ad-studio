@@ -228,11 +228,13 @@ class DeliveryProvider(FacebookService):
                 401,
                 403,
             }
+            from app.delivery.errors import META_RATE_LIMIT_CODES
+
             retryable = not permanent and (
                 response.status_code == 429
                 or response.status_code >= 500
                 or error.get("is_transient") is True
-                or code in {1, 2, 4, 17, 32, 613, 80004}
+                or code in ({1, 2} | META_RATE_LIMIT_CODES)
             )
             try:
                 retry_after = max(
@@ -364,10 +366,16 @@ def job_marker(job):
 
 def matches_job(job, remote):
     creative = job.results.get("creative_id") or job.payload.get("creative_id")
-    return (
+    base_match = (
         str(remote.get("account_id")).removeprefix("act_")
         == job.account_id.removeprefix("act_")
         and str(remote.get("adset_id")) == job.payload["adset_id"]
         and str(remote.get("creative", {}).get("id")) == creative
-        and remote.get("creative", {}).get("name") == job_marker(job)
     )
+    if not base_match:
+        return False
+    # Jobs that explicitly reused an existing creative (resumed launch or legacy /facebook/ads)
+    # never wrote this job's [bw:<job_id>] marker onto the creative name; match by ad name instead.
+    if job.payload.get("resume_creative_id") or job.payload.get("reused_creative"):
+        return remote.get("name") == job.name
+    return remote.get("creative", {}).get("name") == job_marker(job)

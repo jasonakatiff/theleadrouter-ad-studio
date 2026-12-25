@@ -1,3 +1,5 @@
+import { authenticatedFetch } from './authFetch';
+
 const API_ROOT = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
 export const CREATIVE_FIELDS = [
@@ -12,9 +14,9 @@ export async function creativeRequest(path = '', { body, ...options } = {}) {
     const token = localStorage.getItem('accessToken');
     if (!token) throw new Error('Sign in to manage creative');
     const multipart = body instanceof FormData;
-    const response = await fetch(`${API_ROOT}/creatives${path}`, {
+    const response = await authenticatedFetch(`${API_ROOT}/creatives${path}`, {
         ...options,
-        headers: { Authorization: `Bearer ${token}`, ...(!multipart ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { ...(!multipart ? { 'Content-Type': 'application/json' } : {}) },
         ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
     });
     if (!response.ok) {

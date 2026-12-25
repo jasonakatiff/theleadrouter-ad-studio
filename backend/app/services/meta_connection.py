@@ -67,6 +67,9 @@ def resolve_meta_connection(db, user_id):
     if selected:
         return personal_meta_connection(selected)
 
+    if owned.first():
+        return _payload("selection_required", "oauth", can_disconnect=False), None
+
     token = os.getenv("FACEBOOK_ACCESS_TOKEN") or os.getenv("VITE_FACEBOOK_ACCESS_TOKEN")
     if token and token.strip():
         account_id = os.getenv("FACEBOOK_AD_ACCOUNT_ID") or os.getenv("VITE_FACEBOOK_AD_ACCOUNT_ID")
@@ -74,6 +77,4 @@ def resolve_meta_connection(db, user_id):
             account_id = f"act_{account_id}"
         return _payload("connected", "managed", ad_account_id=account_id or None), token
 
-    if owned.first():
-        return _payload("selection_required", "oauth", can_disconnect=False), None
     return _payload(), None

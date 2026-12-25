@@ -137,7 +137,7 @@ class FacebookService:
         return dict(self._get_account(ad_account_id).api_get(fields=['id', 'name', 'currency', 'timezone_name', 'min_daily_budget']))
 
     @staticmethod
-    def _collect_cursor(cursor, max_items=500, *, allow_partial=False):
+    def _collect_cursor(cursor, max_items=500, *, allow_partial=False, partial_flag=None):
         from app.delivery.budget import RequestDeferred
 
         items = []
@@ -150,9 +150,38 @@ class FacebookService:
             raise
         except Exception:
             if allow_partial and items:
+                if partial_flag is not None:
+                    partial_flag["partial"] = True
                 return items
             raise
         return items
+
+    @staticmethod
+    def _extract_conversions(actions) -> float:
+        """Sum conversions without double-counting overlapping Meta pixel and standard action types."""
+        by_type: dict[str, float] = {}
+        for action in actions or []:
+            if not isinstance(action, dict):
+                continue
+            action_type = action.get("action_type")
+            if not action_type:
+                continue
+            try:
+                by_type[action_type] = by_type.get(action_type, 0.0) + float(action.get("value", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+        # Meta often reports both `purchase` and `offsite_conversion.fb_pixel_purchase`
+        # for the same event (and likewise for leads); prefer the pixel-specific type
+        # when present instead of summing both.
+        purchases = by_type.get(
+            "offsite_conversion.fb_pixel_purchase",
+            by_type.get("purchase", 0.0),
+        )
+        leads = by_type.get(
+            "offsite_conversion.fb_pixel_lead",
+            by_type.get("lead", 0.0),
+        )
+        return purchases + leads
 
     def get_custom_audiences(self, ad_account_id, force_refresh=False):
         if not self.api:
@@ -166,6 +195,7 @@ class FacebookService:
             merged = {}
             any_succeeded = False
             primary_error = None
+            partial_state = {"partial": False}
 
             def add_audiences(raw_items):
                 for raw in raw_items:
@@ -199,6 +229,7 @@ class FacebookService:
                             params=params,
                         ),
                         allow_partial=True,
+                        partial_flag=partial_state,
                     )
                 except RequestDeferred:
                     raise
@@ -209,6 +240,7 @@ class FacebookService:
                             params=params,
                         ),
                         allow_partial=True,
+                        partial_flag=partial_state,
                     )
 
             try:
@@ -253,10 +285,15 @@ class FacebookService:
             if not any_succeeded and primary_error is not None:
                 raise primary_error
 
-            return sorted(
+            result = sorted(
                 merged.values(),
                 key=lambda audience: audience.get('name', '').casefold(),
             )
+            if partial_state["partial"] or primary_error is not None:
+                from app.delivery.cache import PartialResult
+
+                return PartialResult(result)
+            return result
 
         engine = getattr(getattr(self.api, '_request_budget', None), 'engine', None)
         if engine is not None:
@@ -276,7 +313,9 @@ class FacebookService:
                 load,
                 force_refresh=force_refresh,
             )
-        return load()
+        direct = load()
+        from app.delivery.cache import PartialResult
+        return direct.payload if isinstance(direct, PartialResult) else direct
 
     def _fetch_page_instagram_candidates(self, target_page_id):
         from app.delivery.budget import RequestDeferred
@@ -345,6 +384,7 @@ class FacebookService:
             merged = {}
             any_succeeded = False
             primary_error = None
+            partial_state = {"partial": False}
 
             def add_accounts(raw_items, *, from_page=False):
                 added = False
@@ -425,6 +465,7 @@ class FacebookService:
                             primary_error = token_err
                         add_accounts(token_candidates, from_page=True)
 
+            partial_state = {"partial": False}
             for loader in (
                 lambda: account.get_instagram_accounts(
                     fields=['id', 'username'],
@@ -437,7 +478,11 @@ class FacebookService:
             ):
                 try:
                     add_accounts(
-                        self._collect_cursor(loader(), allow_partial=True),
+                        self._collect_cursor(
+                            loader(),
+                            allow_partial=True,
+                            partial_flag=partial_state,
+                        ),
                         from_page=False,
                     )
                     any_succeeded = True
@@ -450,7 +495,7 @@ class FacebookService:
             if not any_succeeded and primary_error is not None:
                 raise primary_error
 
-            return sorted(
+            result = sorted(
                 merged.values(),
                 key=lambda item: (
                     not item.get('is_page_account', False),
@@ -462,6 +507,11 @@ class FacebookService:
                     ).casefold(),
                 ),
             )
+            if partial_state["partial"] or primary_error is not None:
+                from app.delivery.cache import PartialResult
+
+                return PartialResult(result)
+            return result
 
         engine = getattr(getattr(self.api, '_request_budget', None), 'engine', None)
         if engine is not None:
@@ -483,7 +533,9 @@ class FacebookService:
                 load,
                 force_refresh=force_refresh,
             )
-        return load()
+        direct = load()
+        from app.delivery.cache import PartialResult
+        return direct.payload if isinstance(direct, PartialResult) else direct
 
     def _get_account(self, ad_account_id=None):
         """Helper to get AdAccount object."""
@@ -638,6 +690,7 @@ class FacebookService:
                     }
 
             if normalized_account_id:
+                had_error = False
                 account = self._get_account(normalized_account_id)
                 try:
                     add_pages(_collect(account.get_promote_pages(fields=fields, params=params)))
@@ -646,6 +699,7 @@ class FacebookService:
                     raise
                 except Exception as exc:
                     primary_error = exc
+                    had_error = True
 
                 business_id = None
                 try:
@@ -670,7 +724,7 @@ class FacebookService:
                         except RequestDeferred:
                             raise
                         except Exception:
-                            pass
+                            had_error = True
 
                 try:
                     add_pages(
@@ -684,9 +738,11 @@ class FacebookService:
                 except RequestDeferred:
                     raise
                 except Exception as exc:
+                    had_error = True
                     if not any_succeeded:
                         raise primary_error or exc
             else:
+                had_error = False
                 add_pages(
                     _collect(
                         User(fbid='me', api=self.api).get_accounts(
@@ -695,9 +751,14 @@ class FacebookService:
                     )
                 )
 
-            return sorted(
+            result = sorted(
                 merged.values(), key=lambda page: page.get('name', '').casefold()
             )
+            if had_error:
+                from app.delivery.cache import PartialResult
+
+                return PartialResult(result)
+            return result
 
         engine = getattr(getattr(self.api, '_request_budget', None), 'engine', None)
         if engine is not None:
@@ -714,7 +775,9 @@ class FacebookService:
                 load,
                 force_refresh=force_refresh,
             )
-        return load()
+        direct = load()
+        from app.delivery.cache import PartialResult
+        return direct.payload if isinstance(direct, PartialResult) else direct
 
     def get_adsets(self, ad_account_id=None, campaign_id=None):
         """Fetch all ad sets."""
@@ -959,7 +1022,9 @@ class FacebookService:
                 }
             }
 
-            # Add custom thumbnail if provided
+            # Add description and custom thumbnail if provided
+            if creative_data.get('description'):
+                object_story_spec['video_data']['link_description'] = creative_data['description']
             if creative_data.get('thumbnail_url'):
                 object_story_spec['video_data']['image_url'] = creative_data['thumbnail_url']
         else:
@@ -1047,10 +1112,7 @@ class FacebookService:
             }
 
         row = insights[0]
-        conversions = 0
-        for action in row.get('actions', []) or []:
-            if action.get('action_type') in ('offsite_conversion.fb_pixel_purchase', 'purchase', 'lead'):
-                conversions += int(action.get('value', 0))
+        conversions = int(self._extract_conversions(row.get('actions', [])))
 
         return {
             'campaign_id': campaign_id,
@@ -1086,17 +1148,7 @@ class FacebookService:
         )
         results = []
         for row in rows:
-            conversions = 0.0
-            for action in row.get('actions', []) or []:
-                if action.get('action_type') in (
-                    'offsite_conversion.fb_pixel_purchase',
-                    'purchase',
-                    'lead',
-                ):
-                    try:
-                        conversions += float(action.get('value', 0) or 0)
-                    except (TypeError, ValueError):
-                        pass
+            conversions = self._extract_conversions(row.get('actions', []))
             results.append(
                 {
                     'campaign_id': str(row.get('campaign_id') or ''),
