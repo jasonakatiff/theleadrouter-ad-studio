@@ -1,19 +1,21 @@
 #!/usr/bin/env node
 /**
- * Upload versioned Ad Studio walkthrough video assets to Cloudflare R2 and write
- * catalog metadata (`frontend/src/content/videos/<id>.json`) plus same-origin
- * WebVTT captions (`frontend/public/videos/<id>.vtt`).
+ * Upload versioned Ad Studio walkthrough video assets to Cloudflare R2 (and
+ * automatically to the dedicated Ad Studio YouTube channel when YouTube OAuth
+ * env vars are present), then write catalog metadata (`frontend/src/content/videos/<id>.json`)
+ * plus same-origin WebVTT captions (`frontend/public/videos/<id>.vtt`).
  *
  * Usage:
  *   node scripts/videos/publish-video.mjs \
  *     --storyboard scripts/videos/storyboards/<id>.json \
  *     --manifest <recording-dir>/recording-manifest.json \
- *     [--version 1] [--dry-run]
+ *     [--version 1] [--dry-run] [--skip-youtube] [--privacy public|unlisted]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { putR2Object } from './lib/r2-s3.mjs'
+import { hasYouTubeCredentials, publishToYouTube } from './lib/youtube-api.mjs'
 import {
   VIDEO_CAPTIONS_PUBLIC_DIR,
   VIDEO_CATALOG_DIR,
@@ -35,6 +37,17 @@ function parseArgs(argv) {
     versionArg: get('--version'),
     publicBaseUrl: get('--public-base-url') ?? process.env.R2_PUBLIC_BASE_URL ?? 'https://videos.theleadrouter.com',
     dryRun: argv.includes('--dry-run'),
+    skipYouTube: argv.includes('--skip-youtube'),
+    privacy: get('--privacy') ?? 'public',
+  }
+}
+
+function readExistingCatalogJson(filePath) {
+  try {
+    return JSON.parse(readFileSync(filePath, 'utf8'))
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') return null
+    throw err
   }
 }
 
@@ -93,7 +106,7 @@ async function main() {
   mkdirSync(captionsDir, { recursive: true })
 
   const existingPath = join(catalogDir, `${storyboard.id}.json`)
-  const existing = existsSync(existingPath) ? JSON.parse(readFileSync(existingPath, 'utf8')) : null
+  const existing = readExistingCatalogJson(existingPath)
   const nextVersion = args.versionArg
     ? Number(args.versionArg)
     : existing?.r2Version
@@ -113,7 +126,10 @@ async function main() {
   const localCaptionsFile = join(captionsDir, `${storyboard.id}.vtt`)
   writeFileSync(localCaptionsFile, vttText, 'utf8')
 
-  const catalogEntry = buildCatalogEntryFromAllowlist({
+  let youtubeVideoId = existing?.youtubeVideoId ?? null
+  let youtubeUrl = existing?.youtubeUrl ?? null
+
+  const draftEntry = buildCatalogEntryFromAllowlist({
     ...storyboard,
     durationSec: manifest.durationSec,
     chapters: manifest.chapters,
@@ -124,8 +140,8 @@ async function main() {
     localCaptionsPath: `/videos/${storyboard.id}.vtt`,
     thumbnailUrl: urls.thumbnailUrl,
     r2Version: nextVersion,
-    youtubeVideoId: existing?.youtubeVideoId ?? null,
-    youtubeUrl: existing?.youtubeUrl ?? null,
+    youtubeVideoId,
+    youtubeUrl,
     recordedAt: manifest.recordedAt,
     narrationHash: manifest.narrationHash,
     storyboardHash: manifest.storyboardHash,
@@ -133,12 +149,29 @@ async function main() {
     scriptPath: manifest.scriptPath,
   })
 
-  const errors = validateVideoEntry(catalogEntry, `${storyboard.id}.json`)
+  if (!args.dryRun && !args.skipYouTube && hasYouTubeCredentials(process.env)) {
+    const yt = await publishToYouTube({
+      entry: draftEntry,
+      artifacts: manifest.artifacts,
+      oldVideoId: existing?.youtubeVideoId ?? null,
+      privacyStatus: args.privacy,
+      env: process.env,
+    })
+    youtubeVideoId = yt.youtubeVideoId
+    youtubeUrl = yt.youtubeUrl
+    draftEntry.youtubeVideoId = youtubeVideoId
+    draftEntry.youtubeUrl = youtubeUrl
+    console.log(`Published ${storyboard.id} -> YouTube ${youtubeUrl} (${yt.playlistsAdded.length} playlists)`)
+  } else if (!args.dryRun && !args.skipYouTube) {
+    console.log('Skipping YouTube upload (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / YOUTUBE_REFRESH_TOKEN not set).')
+  }
+
+  const errors = validateVideoEntry(draftEntry, `${storyboard.id}.json`)
   if (errors.length > 0) {
     throw new Error(`Catalog entry validation failed:\n${errors.join('\n')}`)
   }
 
-  writeFileSync(existingPath, `${JSON.stringify(catalogEntry, null, 2)}\n`, 'utf8')
+  writeFileSync(existingPath, `${JSON.stringify(draftEntry, null, 2)}\n`, 'utf8')
   console.log(`Published ${storyboard.id} v${nextVersion} -> ${urls.videoUrl}`)
 }
 

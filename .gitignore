@@ -67,3 +67,4 @@ backend/uploads/*.webm
 
 # Worktree dependency symlinks
 .venv
+.cache/

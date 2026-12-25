@@ -447,8 +447,8 @@ async function synthesizeElevenLabs({ text, outPath, apiKey, voiceId, modelId = 
     const detail = await res.text().catch(() => '')
     throw new Error(`ElevenLabs TTS failed (${res.status}): ${detail.slice(0, 300)}`)
   }
-  mkdirSync(dirname(outPath), { recursive: true })
-  writeFileSync(outPath, Buffer.from(await res.arrayBuffer()))
+  mkdirSync(dirname(outPath), { recursive: true, mode: 0o700 })
+  writeFileSync(outPath, Buffer.from(await res.arrayBuffer()), { mode: 0o600 })
 }
 
 function synthesizeDryRunTts({ text, outPath, voice = DEFAULT_EDGE_VOICE }) {
@@ -693,7 +693,7 @@ function parseArgs(argv) {
     loginEmail: get('--login-email') ?? process.env.VIDEO_LOGIN_EMAIL ?? null,
     loginPassword: get('--login-password') ?? process.env.VIDEO_LOGIN_PASSWORD ?? null,
     theme: get('--theme') ?? 'dark',
-    cacheDir: get('--tts-cache-dir') ?? '/tmp/ad-studio-video-tts-cache',
+    cacheDir: get('--tts-cache-dir') ?? resolve(process.cwd(), '.cache/ad-studio-video-tts'),
     cameraStyle,
     composeBranded: !argv.includes('--no-branded'),
     dryRunTts: argv.includes('--dry-run-tts'),

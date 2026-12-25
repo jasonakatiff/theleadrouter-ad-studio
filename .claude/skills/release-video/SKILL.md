@@ -14,6 +14,7 @@ Use this skill whenever shipping a new feature release (to record its short rele
 | **Voice** | **Mike Mills — eLearning & Training** (`FGr8QGkaG37Ub1YI8tEG`) on ElevenLabs **`eleven_v4`** (`stability: 0.5, similarity_boost: 0.8`). |
 | **Voice Key** | Pass `ELEVENLABS_API_KEY` in child-process environment memory only (from 1Password `op://iSCALE/AI Tokens/ELEVEN_LABS_API_TOKEN` with `OP_SERVICE_ACCOUNT_TOKEN` unset). Never write secrets to `.env*` files or print secret values. |
 | **R2 Media Hosting** | `https://videos.theleadrouter.com/ad-studio/<video-id>/v<n>/` (`R2 - LR Video` in 1Password: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL`). |
+| **YouTube Channel** | Dedicated **Ad Studio** YouTube channel (`Youtube - Ad Studio` in 1Password: `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN`, `YOUTUBE_PLAYLIST_MAP`). When present in child-process env, `publish-video.mjs` uploads MP4 + 1280×720 thumbnail + English captions + playlists automatically and writes `youtubeVideoId` / `youtubeUrl`. |
 | **Self-Hosted Player CORS Rule** | Never put `crossOrigin="anonymous"` on `<video>` in Ad Studio (self-hosted domains vary). Always commit WebVTT captions to `frontend/public/videos/<video-id>.vtt` (`localCaptionsPath: "/videos/<video-id>.vtt"`) so `<track>` loads same-origin everywhere while R2 hosts `video.mp4`, `poster.jpg`, `thumb-1280x720.jpg`, and `captions.vtt`. |
 | **Pronunciation Guard** | Always pass spoken narration through `normalizeTtsPronunciation()` (`route`/`routes` → `rout`/`routs`, `DID`/`DIDs` → `D-I-D`/`D-I-Ds`, `Akatiff` → `Ack-a-tiff` in spoken TTS only; keep captions and storyboards spelled normally). |
 | **Motion & Backdrop Palette** | **Ad Studio Cobalt Blue & Slate** (`#295AD4` / `#3067EF` / `#9AB7FF` on `#171A20` slate + `#1E222A` panel + `#363D48` border + 36px dot grid + `DM Sans` bold + crisp light `lr.` Ad Studio lockup). **NEVER** use Lead Router's Emerald green (`#34d399` / `#10b981` / `#059669`) or `DM Serif Display` in Ad Studio videos. Record Ad Studio UI in dark theme (`breadwinner:appearance = "dark"`). |
@@ -70,7 +71,7 @@ node scripts/videos/record-walkthrough.mjs \
 
 ---
 
-## Step 4: Publish Video to Cloudflare R2 & In-App Video Catalog
+## Step 4: Publish Video to Cloudflare R2, YouTube & In-App Video Catalog
 
 ```bash
 node scripts/videos/publish-video.mjs \
@@ -78,7 +79,13 @@ node scripts/videos/publish-video.mjs \
   --manifest /tmp/ad-studio-videos/release-<slug>/recording-manifest.json
 ```
 
-This uploads versioned assets to `https://videos.theleadrouter.com/ad-studio/release-<slug>/v<n>/`, writes `frontend/src/content/videos/release-<slug>.json`, and writes same-origin captions to `frontend/public/videos/release-<slug>.vtt`. The app discovers new video JSON files automatically.
+This uploads versioned assets to `https://videos.theleadrouter.com/ad-studio/release-<slug>/v<n>/`, uploads to the dedicated **Ad Studio** YouTube channel automatically whenever `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` are set (routing into `YOUTUBE_PLAYLIST_MAP` playlists and retiring any previous version per Policy #1), writes `frontend/src/content/videos/release-<slug>.json`, and writes same-origin captions to `frontend/public/videos/release-<slug>.vtt`. The app discovers new video JSON files automatically.
+
+To bootstrap a brand-new Ad Studio YouTube channel (verify identity, create standard playlists, and publish any existing catalog videos missing a `youtubeVideoId`), run:
+
+```bash
+node scripts/videos/bootstrap-youtube-channel.mjs --create-playlists --publish-all
+```
 
 ---
 

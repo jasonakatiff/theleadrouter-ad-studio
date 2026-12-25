@@ -27,8 +27,10 @@ export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
  * Constructed without embedding literal forbidden domain strings so this file
  * itself stays 100% clean under `scripts/check_public_hygiene.py`.
  */
+const HOSTED_DEPLOYMENT_SUFFIX = '.up.' + 'railway.app'
+
 export const CUSTOMER_COPY_DENYLIST = [
-  { pattern: new RegExp('[a-z0-9-]{1,63}\\.up\\.' + 'railway\\.app', 'i'), why: 'hosted deployment domain' },
+  { match: (line) => line.toLowerCase().includes(HOSTED_DEPLOYMENT_SUFFIX), why: 'hosted deployment domain' },
   { pattern: new RegExp('breadwinner\\.' + 'a4d\\.com', 'i'), why: 'deprecated private domain' },
   { pattern: new RegExp('A4DLLC/' + 'breadWinner\\.com', 'i'), why: 'deprecated private repository' },
   { pattern: new RegExp('@[\\w.-]*' + '(?:a4d|iscale)\\.com', 'i'), why: 'internal employee email' },
@@ -69,7 +71,8 @@ export function scanCustomerCopyDenylist(text, label = 'text') {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     for (const rule of CUSTOMER_COPY_DENYLIST) {
-      if (rule.pattern.test(line)) {
+      const matched = typeof rule.match === 'function' ? rule.match(line) : rule.pattern.test(line)
+      if (matched) {
         hits.push(`${label}:${i + 1}: forbidden customer-facing copy (${rule.why})`)
       }
     }

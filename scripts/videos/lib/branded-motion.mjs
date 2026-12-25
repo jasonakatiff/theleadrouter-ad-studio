@@ -87,11 +87,14 @@ export async function synthElevenLabsWithTimestamps({
   if (!res.ok) throw new Error(`ElevenLabs ${modelId} failed (${res.status}): ${await res.text()}`)
   const payload = await res.json()
   const buf = Buffer.from(payload.audio_base64, 'base64')
-  mkdirSync(dirname(outMp3Path), { recursive: true })
-  writeFileSync(outMp3Path, buf)
+  mkdirSync(dirname(outMp3Path), { recursive: true, mode: 0o700 })
+  writeFileSync(outMp3Path, buf, { mode: 0o600 })
   if (cacheJsonPath) {
-    mkdirSync(dirname(cacheJsonPath), { recursive: true })
-    writeFileSync(cacheJsonPath, JSON.stringify({ spokenText, voiceId, modelId, alignment: payload.alignment }), 'utf8')
+    mkdirSync(dirname(cacheJsonPath), { recursive: true, mode: 0o700 })
+    writeFileSync(cacheJsonPath, JSON.stringify({ spokenText, voiceId, modelId, alignment: payload.alignment }), {
+      encoding: 'utf8',
+      mode: 0o600,
+    })
   }
   return { alignment: payload.alignment, durationSec: probeDurationSec(outMp3Path), spokenText, buf }
 }

@@ -133,11 +133,17 @@ function main() {
   const releaseDir = resolve(root, RELEASE_CONTENT_DIR)
   mkdirSync(releaseDir, { recursive: true })
   const outPath = join(releaseDir, filename)
-  if (existsSync(outPath) && !args.overwrite) {
-    throw new Error(`Release entry already exists at ${outPath} (pass --overwrite to replace)`)
+  try {
+    writeFileSync(outPath, `${JSON.stringify(entry, null, 2)}\n`, {
+      encoding: 'utf8',
+      flag: args.overwrite ? 'w' : 'wx',
+    })
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'EEXIST') {
+      throw new Error(`Release entry already exists at ${outPath} (pass --overwrite to replace)`)
+    }
+    throw err
   }
-
-  writeFileSync(outPath, `${JSON.stringify(entry, null, 2)}\n`, 'utf8')
   console.log(`Wrote release entry: ${outPath}`)
 }
 
