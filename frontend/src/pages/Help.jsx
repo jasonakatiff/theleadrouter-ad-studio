@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { APP_TITLE } from '../lib/branding';
 import { WalkthroughVideoCard } from '../components/videos/WalkthroughVideoCard';
-import { ALL_WALKTHROUGH_VIDEOS } from '../content/videos';
+import { ALL_WALKTHROUGH_VIDEOS, YOUTUBE_CHANNEL } from '../content/videos';
 
 export default function Help() {
     const { authFetch } = useAuth();
@@ -140,13 +140,26 @@ export default function Help() {
             )}
             {!schema && !error && <p role="status">Loading documentation…</p>}
             <section id="walkthrough-videos" aria-labelledby="walkthrough-videos-title" className="space-y-3">
-                <div>
-                    <h2 id="walkthrough-videos-title" className="font-semibold">
-                        Welcome & walkthrough videos
-                    </h2>
-                    <p className="text-sm text-muted mt-1">
-                        Short guided tours showing how human media buyers and AI agents operate together in {APP_TITLE}.
-                    </p>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <h2 id="walkthrough-videos-title" className="font-semibold">
+                            Welcome &amp; walkthrough videos
+                        </h2>
+                        <p className="text-sm text-muted mt-1">
+                            Short guided tours showing how human media buyers and AI agents operate together in {APP_TITLE}.
+                        </p>
+                    </div>
+                    {YOUTUBE_CHANNEL.url && (
+                        <a
+                            href={YOUTUBE_CHANNEL.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="studio-button inline-flex items-center gap-1.5 shrink-0"
+                        >
+                            Subscribe on YouTube
+                            <ExternalLink size={14} aria-hidden="true" />
+                        </a>
+                    )}
                 </div>
                 <div className="grid lg:grid-cols-3 gap-4 items-start">
                     {ALL_WALKTHROUGH_VIDEOS.map((video) => (

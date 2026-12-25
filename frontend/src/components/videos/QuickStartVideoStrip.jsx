@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Play, X } from 'lucide-react';
+import { ArrowRight, ExternalLink, Play, X } from 'lucide-react';
 import { WalkthroughVideoCard } from './WalkthroughVideoCard';
 import { formatVideoTimestamp } from './formatVideoTimestamp';
+import { YOUTUBE_CHANNEL, buildYouTubeWatchUrl } from '../../content/videos';
 
 /**
  * Compact horizontal walkthrough strip for Setup Wizard and Workspace Dashboard.
@@ -76,30 +77,37 @@ export function QuickStartVideoStrip({
         <section aria-label={heading} className="space-y-3">
             <div className="flex items-center justify-between gap-2">
                 <h2 className="studio-section-label mb-0">{heading}</h2>
-                {allVideosHref && (
-                    <Link
-                        to={allVideosHref}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-brand-ink hover:underline"
-                    >
-                        Watch all videos
-                        <ArrowRight size={13} aria-hidden="true" />
-                    </Link>
-                )}
+                <div className="flex items-center gap-3">
+                    {YOUTUBE_CHANNEL.url && (
+                        <a
+                            href={YOUTUBE_CHANNEL.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:text-foreground"
+                        >
+                            YouTube channel
+                            <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                    )}
+                    {allVideosHref && (
+                        <Link
+                            to={allVideosHref}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-brand-ink hover:underline"
+                        >
+                            Watch all videos
+                            <ArrowRight size={13} aria-hidden="true" />
+                        </Link>
+                    )}
+                </div>
             </div>
 
             <div className={`grid grid-cols-1 ${gridCols} gap-3`}>
                 {videos.map((video) => {
                     const previewSrc = video.thumbnailUrl || video.posterUrl;
                     const durationLabel = formatVideoTimestamp(video.durationSec);
-                    return (
-                        <button
-                            key={video.id}
-                            type="button"
-                            onClick={() => setActiveVideo(video)}
-                            data-video-slug={video.id}
-                            aria-label={`Play quick-start walkthrough: ${video.title} (${durationLabel})`}
-                            className="group flex items-center gap-3 rounded-xl border border-line bg-panel p-2.5 text-left transition-colors hover:border-brand-line hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
+                    const youtubeHref = buildYouTubeWatchUrl(video);
+                    const tileContent = (
+                        <>
                             <div className="relative w-28 sm:w-32 aspect-video shrink-0 overflow-hidden rounded-lg bg-black">
                                 <img
                                     src={previewSrc}
@@ -124,9 +132,45 @@ export function QuickStartVideoStrip({
                                     {video.title}
                                 </p>
                                 <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-brand-ink">
-                                    Watch · {durationLabel}
+                                    {youtubeHref ? (
+                                        <>
+                                            YouTube · {durationLabel}
+                                            <ExternalLink size={11} aria-hidden="true" />
+                                        </>
+                                    ) : (
+                                        <>Watch · {durationLabel}</>
+                                    )}
                                 </span>
                             </div>
+                        </>
+                    );
+
+                    if (youtubeHref) {
+                        return (
+                            <a
+                                key={video.id}
+                                href={youtubeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                data-video-slug={video.id}
+                                aria-label={`Watch on YouTube: ${video.title} (${durationLabel})`}
+                                className="group flex items-center gap-3 rounded-xl border border-line bg-panel p-2.5 text-left transition-colors hover:border-brand-line hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            >
+                                {tileContent}
+                            </a>
+                        );
+                    }
+
+                    return (
+                        <button
+                            key={video.id}
+                            type="button"
+                            onClick={() => setActiveVideo(video)}
+                            data-video-slug={video.id}
+                            aria-label={`Play quick-start walkthrough: ${video.title} (${durationLabel})`}
+                            className="group flex items-center gap-3 rounded-xl border border-line bg-panel p-2.5 text-left transition-colors hover:border-brand-line hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                            {tileContent}
                         </button>
                     );
                 })}

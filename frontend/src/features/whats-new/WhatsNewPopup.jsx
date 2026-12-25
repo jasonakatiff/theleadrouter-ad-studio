@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ExternalLink, Play, X } from 'lucide-react';
 import { formatVideoTimestamp } from '../../components/videos/formatVideoTimestamp';
+import { buildYouTubeWatchUrl } from '../../content/videos';
 import { useWhatsNewUnread } from './useWhatsNewUnread';
 
 const POPUP_ROUTES = new Set(['/']);
@@ -100,6 +101,7 @@ export function WhatsNewPopup({ releasesOverride = null } = {}) {
             : null;
 
     const previewSrc = active.video?.thumbnailUrl || active.video?.posterUrl || '';
+    const youtubeHref = active.video ? buildYouTubeWatchUrl(active.video) : null;
     const captionTrackSrc =
         active.video?.localCaptionsPath || (active.video?.id ? `/videos/${active.video.id}.vtt` : '');
 
@@ -220,6 +222,41 @@ export function WhatsNewPopup({ releasesOverride = null } = {}) {
                                                 </div>
                                             )}
                                         </>
+                                    ) : youtubeHref ? (
+                                        <a
+                                            href={youtubeHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={() => markSeen()}
+                                            aria-label={`Watch on YouTube: ${active.video.title}`}
+                                            className="group relative block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                                        >
+                                            {previewSrc && (
+                                                <img
+                                                    src={previewSrc}
+                                                    alt={active.video.title}
+                                                    width={640}
+                                                    height={360}
+                                                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                                                />
+                                            )}
+                                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-transparent" />
+                                            <span className="absolute inset-0 flex items-center justify-center">
+                                                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/35 backdrop-blur-sm shadow-lg transition-colors group-hover:bg-brand">
+                                                    <Play
+                                                        size={18}
+                                                        className="ml-0.5 fill-current"
+                                                        aria-hidden="true"
+                                                    />
+                                                </span>
+                                            </span>
+                                            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                                YouTube <ExternalLink size={10} aria-hidden="true" />
+                                            </span>
+                                            <span className="absolute bottom-2 right-2 rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white">
+                                                {formatVideoTimestamp(active.video.durationSec)}
+                                            </span>
+                                        </a>
                                     ) : (
                                         <button
                                             type="button"
@@ -272,7 +309,7 @@ export function WhatsNewPopup({ releasesOverride = null } = {}) {
                                 )}
                             </p>
 
-                            <div className="mt-3">
+                            <div className="mt-3 flex items-center justify-between gap-3">
                                 <Link
                                     to={releaseHref}
                                     onClick={() => markSeen()}
@@ -280,9 +317,29 @@ export function WhatsNewPopup({ releasesOverride = null } = {}) {
                                 >
                                     Release notes
                                 </Link>
+                                {youtubeHref && !isPlaying && (
+                                    <button
+                                        type="button"
+                                        onClick={handlePlay}
+                                        className="rounded text-xs font-medium text-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                    >
+                                        Play inline
+                                    </button>
+                                )}
                             </div>
 
-                            {active.video && !isPlaying ? (
+                            {active.video && youtubeHref && !isPlaying ? (
+                                <a
+                                    href={youtubeHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => markSeen()}
+                                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-center text-xs font-semibold text-white transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                >
+                                    Watch on YouTube
+                                    <ExternalLink size={13} aria-hidden="true" />
+                                </a>
+                            ) : active.video && !isPlaying ? (
                                 <button
                                     type="button"
                                     onClick={handlePlay}

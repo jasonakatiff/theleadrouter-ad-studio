@@ -175,4 +175,33 @@ describe('WhatsNewPopup', () => {
         expect(screen.getByText('New: Knowledge Hub & Feature Release Popups')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /\+1 more since your last update/i })).toBeNull();
     });
+
+    it('links directly to YouTube when youtubeUrl is published while keeping inline fallback', () => {
+        const youtubeReleases = [
+            {
+                ...sampleReleases[0],
+                video: {
+                    ...sampleVideo,
+                    youtubeVideoId: 'abc123XYZ',
+                    youtubeUrl: 'https://youtu.be/abc123XYZ',
+                },
+            },
+        ];
+
+        const { container } = render(
+            <MemoryRouter initialEntries={['/']}>
+                <WhatsNewPopup releasesOverride={youtubeReleases} />
+            </MemoryRouter>,
+        );
+
+        const thumbLink = screen.getByRole('link', { name: /Watch on YouTube: Knowledge Hub/i });
+        expect(thumbLink).toHaveAttribute('href', 'https://youtu.be/abc123XYZ');
+
+        const cta = screen.getByRole('link', { name: 'Watch on YouTube' });
+        expect(cta).toHaveAttribute('href', 'https://youtu.be/abc123XYZ');
+        expect(cta).toHaveAttribute('target', '_blank');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play inline' }));
+        expect(container.querySelector('video')).not.toBeNull();
+    });
 });

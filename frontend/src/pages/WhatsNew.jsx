@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Sparkles, Video } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, Sparkles, Video } from 'lucide-react';
 import { WalkthroughVideoCard } from '../components/videos/WalkthroughVideoCard';
+import { YOUTUBE_CHANNEL } from '../content/videos';
 import {
     RELEASE_CATEGORIES,
     formatReleaseDate,
@@ -197,6 +198,17 @@ export default function WhatsNew({ releasesOverride = null } = {}) {
                         Feature releases, walkthrough videos, and workflow upgrades shipped in Ad Studio.
                     </p>
                 </div>
+                {YOUTUBE_CHANNEL.url && (
+                    <a
+                        href={YOUTUBE_CHANNEL.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="studio-button inline-flex items-center gap-1.5 shrink-0"
+                    >
+                        YouTube Channel
+                        <ExternalLink size={14} aria-hidden="true" />
+                    </a>
+                )}
             </header>
 
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter updates">

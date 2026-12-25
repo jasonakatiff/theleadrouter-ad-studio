@@ -102,4 +102,28 @@ describe('WalkthroughVideoCard & QuickStartVideoStrip', () => {
 
         expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledTimes(1);
     });
+
+    it('links directly to YouTube and timestamped chapter URLs when youtubeUrl is published', () => {
+        const ytVideo = {
+            ...sampleVideos[0],
+            youtubeVideoId: 'vid98765',
+            youtubeUrl: 'https://youtu.be/vid98765',
+        };
+
+        render(
+            <MemoryRouter>
+                <WalkthroughVideoCard video={ytVideo} />
+                <QuickStartVideoStrip videos={[ytVideo]} />
+            </MemoryRouter>,
+        );
+
+        const stripLink = screen.getByRole('link', {
+            name: /Watch on YouTube: Welcome to Ad Studio.*1:18/i,
+        });
+        expect(stripLink).toHaveAttribute('href', 'https://youtu.be/vid98765');
+        expect(stripLink).toHaveAttribute('target', '_blank');
+
+        const chapterLink = screen.getByRole('link', { name: /0:18 Creative Library & Metadata/i });
+        expect(chapterLink).toHaveAttribute('href', 'https://youtu.be/vid98765?t=18s');
+    });
 });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import { ChevronDown, ExternalLink, Play } from 'lucide-react';
 import { formatVideoTimestamp } from './formatVideoTimestamp';
+import { buildYouTubeWatchUrl } from '../../content/videos';
 
 const TOPIC_LABELS = {
     onboarding: 'Welcome Walkthrough',
@@ -108,6 +109,7 @@ export function WalkthroughVideoCard({
     }
 
     const previewSrc = video.thumbnailUrl || video.posterUrl;
+    const youtubeHref = buildYouTubeWatchUrl(video);
     const captionTrackSrc = video.localCaptionsPath || `/videos/${video.id}.vtt`;
     const badgeLabel =
         video.series === 'feature'
@@ -182,6 +184,35 @@ export function WalkthroughVideoCard({
                             </div>
                         )}
                     </>
+                ) : youtubeHref ? (
+                    <a
+                        href={youtubeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Watch on YouTube: ${video.title}`}
+                        className="group relative block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                        <img
+                            src={previewSrc}
+                            alt={`${video.title} walkthrough thumbnail`}
+                            width={1280}
+                            height={720}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.01]"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+                        <span className="absolute inset-0 flex items-center justify-center">
+                            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/35 backdrop-blur-md shadow-lg transition-transform duration-200 group-hover:scale-105 group-hover:bg-brand">
+                                <Play size={22} className="ml-0.5 fill-current" aria-hidden="true" />
+                            </span>
+                        </span>
+                        <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-semibold text-white">
+                            Watch on YouTube <ExternalLink size={11} aria-hidden="true" />
+                        </span>
+                        <span className="absolute bottom-3 right-3 rounded-md bg-black/80 px-2 py-0.5 text-xs font-medium tabular-nums text-white">
+                            {formatVideoTimestamp(video.durationSec)}
+                        </span>
+                    </a>
                 ) : (
                     <button
                         type="button"
@@ -234,6 +265,23 @@ export function WalkthroughVideoCard({
                     <div className="flex flex-wrap items-center gap-1.5" aria-label="Video chapters">
                         {chapters.map((chapter, idx) => {
                             const isActive = activeChapterIdx === idx;
+                            const chapterYoutubeHref = !activated ? buildYouTubeWatchUrl(video, chapter.timeSec) : null;
+                            if (chapterYoutubeHref) {
+                                return (
+                                    <a
+                                        key={`${chapter.timeSec}-${chapter.label}`}
+                                        href={chapterYoutubeHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 rounded-md border border-line bg-subtle px-2.5 py-1 text-xs text-secondary transition-colors hover:border-brand-line hover:text-foreground"
+                                    >
+                                        <span className="font-mono text-[11px] opacity-80">
+                                            {formatVideoTimestamp(chapter.timeSec)}
+                                        </span>
+                                        <span>{chapter.label}</span>
+                                    </a>
+                                );
+                            }
                             return (
                                 <button
                                     key={`${chapter.timeSec}-${chapter.label}`}
@@ -284,15 +332,26 @@ export function WalkthroughVideoCard({
                             )}
                         </div>
 
-                        {video.youtubeUrl && (
-                            <a
-                                href={video.youtubeUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground"
-                            >
-                                Watch on YouTube <ExternalLink size={12} />
-                            </a>
+                        {youtubeHref && (
+                            <div className="flex items-center gap-3">
+                                {!activated && (
+                                    <button
+                                        type="button"
+                                        onClick={handlePlayClick}
+                                        className="text-xs font-medium text-muted hover:text-foreground"
+                                    >
+                                        Play inline
+                                    </button>
+                                )}
+                                <a
+                                    href={youtubeHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-ink hover:underline"
+                                >
+                                    Watch on YouTube <ExternalLink size={12} aria-hidden="true" />
+                                </a>
+                            </div>
                         )}
                     </div>
                 )}

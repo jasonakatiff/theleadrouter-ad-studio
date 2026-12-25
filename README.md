@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="#video-walkthroughs">Videos</a> •
   <a href="#screenshots">Screenshots</a> •
   <a href="#features">Features</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -71,6 +72,19 @@ The unlisted **Ad Studio** preview passed a fresh cloud installation, owner logi
 <p align="center">
   <img src="docs/screenshots/03-reporting-facebook-views.png" alt="theLeadRouter — Ad Studio Facebook Ads Manager-style Reporting" width="100%" />
 </p>
+
+---
+
+## Video Walkthroughs
+
+<!-- AD_STUDIO_YOUTUBE_START -->
+Watch short Ad Studio walkthroughs and feature release videos below (once the dedicated Ad Studio YouTube channel is linked, these automatically point straight to YouTube).
+
+| | |
+| :---: | :---: |
+| <a href="https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v2/video.mp4"><img src="https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v2/thumb-1280x720.jpg" alt="New: Knowledge Hub Playbooks & In-App Release Updates" width="420" /></a><br><strong><a href="https://videos.theleadrouter.com/ad-studio/release-knowledge-hub-and-whats-new/v2/video.mp4">New: Knowledge Hub Playbooks &amp; In-App Release Updates</a></strong><br><em>0:46 · Feature Release</em> | <a href="https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v2/video.mp4"><img src="https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v2/thumb-1280x720.jpg" alt="Welcome to Ad Studio: How Media Buyers & AI Agents Run Ads Together" width="420" /></a><br><strong><a href="https://videos.theleadrouter.com/ad-studio/welcome-01-how-ad-studio-works/v2/video.mp4">Ep 01 · How Media Buyers &amp; AI Agents Run Ads Together</a></strong><br><em>1:12 · Start Here</em> |
+| <a href="https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v2/video.mp4"><img src="https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v2/thumb-1280x720.jpg" alt="First-Run Setup: Connect AI Keys, Add Your Brand & Remix Winning Ads" width="420" /></a><br><strong><a href="https://videos.theleadrouter.com/ad-studio/welcome-02-first-run-setup-to-first-ad/v2/video.mp4">Ep 02 · First-Run Setup: Connect AI Keys &amp; Remix Winning Ads</a></strong><br><em>1:04 · Quick Setup</em> | <a href="https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v2/video.mp4"><img src="https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v2/thumb-1280x720.jpg" alt="Closed-Loop Creative Analytics & Guarded AI Agent Controls" width="420" /></a><br><strong><a href="https://videos.theleadrouter.com/ad-studio/welcome-03-creative-analytics-and-ai-agents/v2/video.mp4">Ep 03 · Closed-Loop Creative Analytics &amp; Guarded AI Agent Controls</a></strong><br><em>1:14 · AI Agents</em> |
+<!-- AD_STUDIO_YOUTUBE_END -->
 
 ---
 

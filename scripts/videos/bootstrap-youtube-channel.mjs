@@ -52,6 +52,64 @@ async function fetchText(url) {
   return await res.text()
 }
 
+const README_START_MARKER = '<!-- AD_STUDIO_YOUTUBE_START -->'
+const README_END_MARKER = '<!-- AD_STUDIO_YOUTUBE_END -->'
+
+function resolveChannelUrl(channel) {
+  if (channel?.customUrl) {
+    const handle = channel.customUrl.startsWith('@') ? channel.customUrl : `@${channel.customUrl}`
+    return `https://www.youtube.com/${handle}`
+  }
+  return channel?.id ? `https://www.youtube.com/channel/${channel.id}` : null
+}
+
+function buildReadmeVideoMarkdown(channelMeta, entries) {
+  const channelLine = channelMeta?.url
+    ? `Subscribe on the **[${channelMeta.title || 'Ad Studio'} YouTube channel](${channelMeta.url})** for walkthroughs and every new feature release.`
+    : 'Watch short guided walkthroughs and feature releases below (YouTube channel links update automatically once published).'
+
+  const ordered = [...entries].sort((a, b) => {
+    if (a.series === 'feature' && b.series !== 'feature') return -1
+    if (b.series === 'feature' && a.series !== 'feature') return 1
+    return (a.episode ?? 999) - (b.episode ?? 999) || String(b.recordedAt ?? '').localeCompare(String(a.recordedAt ?? ''))
+  })
+
+  const rows = []
+  for (let i = 0; i < ordered.length; i += 2) {
+    const pair = ordered.slice(i, i + 2)
+    const cells = pair.map((v) => {
+      const watchHref = v.youtubeUrl || v.videoUrl
+      const thumb = v.thumbnailUrl || v.posterUrl
+      const cta = v.youtubeUrl ? 'Watch on YouTube' : 'Watch video'
+      return `<a href="${watchHref}"><img src="${thumb}" alt="${v.title}" width="420" /></a><br><strong><a href="${watchHref}">${v.title}</a></strong><br><em>${cta}</em>`
+    })
+    while (cells.length < 2) cells.push('')
+    rows.push(`| ${cells[0]} | ${cells[1]} |`)
+  }
+
+  return [
+    README_START_MARKER,
+    channelLine,
+    '',
+    '| | |',
+    '| :---: | :---: |',
+    ...rows,
+    README_END_MARKER,
+  ].join('\n')
+}
+
+function syncReadmeVideosSection(root, channelMeta, entries) {
+  const readmePath = resolve(root, 'README.md')
+  const raw = readFileSync(readmePath, 'utf8')
+  const startIdx = raw.indexOf(README_START_MARKER)
+  const endIdx = raw.indexOf(README_END_MARKER)
+  if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) return false
+  const block = buildReadmeVideoMarkdown(channelMeta, entries)
+  const updated = `${raw.slice(0, startIdx)}${block}${raw.slice(endIdx + README_END_MARKER.length)}`
+  writeFileSync(readmePath, updated, 'utf8')
+  return true
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const accessToken = await fetchYouTubeAccessToken(process.env)
@@ -85,12 +143,21 @@ async function main() {
     console.log(JSON.stringify(playlistMap))
   }
 
-  if (!args.publishAll) return
-
   const root = process.cwd()
   const catalogDir = resolve(root, VIDEO_CATALOG_DIR)
+  const channelMeta = {
+    channelId: channel.id,
+    title: channel.title || 'Ad Studio',
+    handle: channel.customUrl || null,
+    url: resolveChannelUrl(channel),
+  }
+  writeFileSync(join(catalogDir, 'channel.json'), `${JSON.stringify(channelMeta, null, 2)}\n`, 'utf8')
+  console.log(`Updated frontend/src/content/videos/channel.json -> ${channelMeta.url}`)
+
+  if (!args.publishAll) return
+
   const files = readdirSync(catalogDir)
-    .filter((name) => name.endsWith('.json'))
+    .filter((name) => name.endsWith('.json') && name !== 'channel.json')
     .sort()
 
   const envWithPlaylists = {
@@ -98,12 +165,17 @@ async function main() {
     YOUTUBE_PLAYLIST_MAP: JSON.stringify(playlistMap),
   }
 
+  const allEntries = []
   for (const file of files) {
     const entryPath = join(catalogDir, file)
     const entry = JSON.parse(readFileSync(entryPath, 'utf8'))
-    if (args.onlyId && entry.id !== args.onlyId) continue
+    if (args.onlyId && entry.id !== args.onlyId) {
+      allEntries.push(entry)
+      continue
+    }
     if (entry.youtubeVideoId) {
       console.log(`Skipping ${entry.id}: already linked to ${entry.youtubeUrl}`)
+      allEntries.push(entry)
       continue
     }
 
@@ -126,7 +198,12 @@ async function main() {
       throw new Error(`Catalog validation failed after YouTube publish:\n${errors.join('\n')}`)
     }
     writeFileSync(entryPath, `${JSON.stringify(entry, null, 2)}\n`, 'utf8')
+    allEntries.push(entry)
     console.log(`Linked ${entry.id} -> ${published.youtubeUrl} (${published.playlistsAdded.length} playlists)`)
+  }
+
+  if (syncReadmeVideosSection(root, channelMeta, allEntries)) {
+    console.log('Synced README.md Video Walkthroughs section with live YouTube channel & video links.')
   }
 }
 

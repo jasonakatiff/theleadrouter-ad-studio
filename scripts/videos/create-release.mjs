@@ -60,7 +60,7 @@ export function loadKnownVideoIds(root) {
   const ids = new Set()
   const errors = []
   if (!existsSync(dir)) return { ids, errors }
-  for (const name of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'channel.json').sort()) {
     const entry = JSON.parse(readFileSync(join(dir, name), 'utf8'))
     errors.push(...validateVideoEntry(entry, name))
     if (entry?.id) ids.add(entry.id)
