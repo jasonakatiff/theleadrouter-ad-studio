@@ -365,9 +365,7 @@ def job_marker(job):
 
 
 def matches_job(job, remote):
-    created_creative = job.results.get("creative_id")
-    supplied_creative = job.payload.get("creative_id")
-    creative = created_creative or supplied_creative
+    creative = job.results.get("creative_id") or job.payload.get("creative_id")
     base_match = (
         str(remote.get("account_id")).removeprefix("act_")
         == job.account_id.removeprefix("act_")
@@ -376,8 +374,8 @@ def matches_job(job, remote):
     )
     if not base_match:
         return False
-    # Jobs that reused an existing caller-supplied creative never wrote our launch
-    # marker onto the creative name, so skip the creative-name check for those.
-    if supplied_creative and not created_creative:
-        return True
+    # Jobs that explicitly reused an existing creative (resumed launch or legacy /facebook/ads)
+    # never wrote this job's [bw:<job_id>] marker onto the creative name; match by ad name instead.
+    if job.payload.get("resume_creative_id") or job.payload.get("reused_creative"):
+        return remote.get("name") == job.name
     return remote.get("creative", {}).get("name") == job_marker(job)

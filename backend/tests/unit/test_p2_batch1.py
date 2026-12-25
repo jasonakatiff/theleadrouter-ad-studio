@@ -196,15 +196,25 @@ def test_p2_4_matches_job_skips_marker_for_reused_creative():
         id="job-1",
         name="My Ad",
         account_id="act_123",
-        payload={"adset_id": "555", "creative_id": "777"},
+        payload={"adset_id": "555", "creative_id": "777", "reused_creative": True},
         results={},
     )
+    resumed_job = SimpleNamespace(
+        id="job-1b",
+        name="My Ad",
+        account_id="act_123",
+        payload={"adset_id": "555", "resume_creative_id": "777"},
+        results={"creative_id": "777"},
+    )
     remote = {
+        "name": "My Ad",
         "account_id": "123",
         "adset_id": "555",
         "creative": {"id": "777", "name": "Existing Creative Without Marker"},
     }
     assert delivery_provider.matches_job(reused_job, remote) is True
+    assert delivery_provider.matches_job(resumed_job, remote) is True
+    assert delivery_provider.matches_job(reused_job, {**remote, "name": "Other Ad"}) is False
 
     created_job = SimpleNamespace(
         id="job-2",

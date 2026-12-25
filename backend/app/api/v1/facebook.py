@@ -409,7 +409,16 @@ def create_ad(
     from app.delivery.api import job_json, problem
     account_id = verify_meta_account_access_for_enqueue(db, current_user, ad_account_id)
     try:
-        return job_json(enqueue(db, current_user.id, idempotency_key, account_id, 'ad', ad.model_dump()))
+        return job_json(
+            enqueue(
+                db,
+                current_user.id,
+                idempotency_key,
+                account_id,
+                'ad',
+                {**ad.model_dump(), 'reused_creative': True},
+            )
+        )
     except ValueError as error:
         db.rollback()
         problem(409, 'SUBMISSION_CONFLICT', str(error))
