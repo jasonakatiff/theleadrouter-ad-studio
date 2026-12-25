@@ -1,13 +1,15 @@
+import asyncio
 import os
 from pathlib import Path
 from typing import List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.v1.uploads import ALLOWED_IMAGE_EXTENSIONS, MAX_IMAGE_SIZE, UPLOAD_DIR
 from app.core.deps import get_current_active_user, require_permission
+from app.core.rate_limit import limiter
 from app.database import get_db
 from app.models import User, WinningAd as WinningAdModel
 from app.schemas.template import WinningAd
@@ -73,14 +75,29 @@ def read_template_preview(
         raise HTTPException(status_code=404, detail="Template not found")
     return template
 
+MAX_TEMPLATE_UPLOAD_FILES = 20
+
+
+def _write_template_bytes(file_path: Path, content: bytes) -> None:
+    with file_path.open("xb") as buffer:
+        buffer.write(content)
+
+
 @router.post("/upload")
+@limiter.limit("20/minute")
 async def upload_winning_ad(
+    request: Request,
     images: List[UploadFile] = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("templates:write")),
 ):
     if not images:
         raise HTTPException(status_code=400, detail="At least one image file is required.")
+    if len(images) > MAX_TEMPLATE_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_TEMPLATE_UPLOAD_FILES} template images may be uploaded per request.",
+        )
 
     validated = []
     for image in images:
@@ -122,8 +139,7 @@ async def upload_winning_ad(
             filename = f"template_{uuid.uuid4()}{ext}"
             file_path = UPLOAD_DIR / filename
 
-            with file_path.open("xb") as buffer:
-                buffer.write(content)
+            await asyncio.to_thread(_write_template_bytes, file_path, content)
             written_paths.append(file_path)
 
             new_ad = WinningAdModel(
