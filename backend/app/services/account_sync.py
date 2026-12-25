@@ -354,6 +354,25 @@ def run_sync_job(factory, lease):
         return "deferred"
     except Exception as error:
         capture_exception(error, "account_sync.run_sync_job")
+        if _is_transient_sync_error(error):
+            try:
+                with factory() as db:
+                    job = checked_lease(db, lease)
+                    job.pages_fetched = pages_fetched
+                    if job.attempts < config.SYNC_MAX_ATTEMPTS:
+                        delay_seconds = min(300, 30 * (2 ** max(0, job.attempts - 1)))
+                        job.status = "queued"
+                        job.available_at = db_now(db) + timedelta(seconds=delay_seconds)
+                        job.lease_expires_at = None
+                        job.lease_token = None
+                        job.worker_id = None
+                        db.commit()
+                        return "requeued"
+                    settle(db, job, "failed", "SYNC_FAILED")
+                    db.commit()
+                    return "failed"
+            except LeaseLost:
+                return "lease_lost"
         state, code = (
             ("blocked", "ACCESS_CHANGED")
             if isinstance(error, HTTPException)
@@ -368,6 +387,38 @@ def run_sync_job(factory, lease):
         except LeaseLost:
             return "lease_lost"
         return state
+
+
+def _is_transient_sync_error(error: Exception) -> bool:
+    if isinstance(error, (TimeoutError, ConnectionError)):
+        return True
+    try:
+        import requests
+        if isinstance(error, (requests.Timeout, requests.ConnectionError)):
+            return True
+    except ImportError:
+        pass
+    try:
+        from facebook_business.exceptions import FacebookRequestError
+        from app.delivery.errors import META_RATE_LIMIT_CODES
+
+        if isinstance(error, FacebookRequestError):
+            http_status = error.http_status() or 0
+            api_code = error.api_error_code()
+            is_transient = False
+            try:
+                is_transient = bool((error.body() or {}).get("error", {}).get("is_transient"))
+            except Exception:
+                pass
+            return (
+                http_status == 429
+                or http_status >= 500
+                or is_transient
+                or api_code in ({1, 2} | META_RATE_LIMIT_CODES)
+            )
+    except ImportError:
+        pass
+    return False
 
 
 def read_snapshot(db, account_id, user_id, limit=50, offset=0):

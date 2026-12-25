@@ -227,23 +227,34 @@ async def get_valid_access_token(
     expires_at = (
         now + timedelta(seconds=int(expires_in)) if expires_in else None
     )
+    previous_encrypted_refresh = connection.encrypted_refresh_token
     connection.encrypted_access_token = encrypted_access
     if encrypted_refresh:
         connection.encrypted_refresh_token = encrypted_refresh
     connection.access_token_expires_at = expires_at
+    sibling_update = {
+        TikTokAdsConnection.encrypted_access_token: encrypted_access,
+        TikTokAdsConnection.access_token_expires_at: expires_at,
+    }
+    if encrypted_refresh:
+        sibling_update[TikTokAdsConnection.encrypted_refresh_token] = encrypted_refresh
+
     if isolate_commit:
         from app.delivery.mutations import isolated_db_session
 
         with isolated_db_session(db) as iso:
-            if iso is not None and getattr(connection, "id", None):
-                persisted = iso.get(TikTokAdsConnection, connection.id)
-                if persisted is not None:
-                    persisted.encrypted_access_token = encrypted_access
-                    if encrypted_refresh:
-                        persisted.encrypted_refresh_token = encrypted_refresh
-                    persisted.access_token_expires_at = expires_at
-                    iso.commit()
+            if iso is not None and getattr(connection, "user_id", None):
+                iso.query(TikTokAdsConnection).filter(
+                    TikTokAdsConnection.user_id == connection.user_id,
+                    TikTokAdsConnection.encrypted_refresh_token == previous_encrypted_refresh,
+                ).update(sibling_update, synchronize_session="fetch")
+                iso.commit()
     else:
+        if getattr(connection, "user_id", None):
+            db.query(TikTokAdsConnection).filter(
+                TikTokAdsConnection.user_id == connection.user_id,
+                TikTokAdsConnection.encrypted_refresh_token == previous_encrypted_refresh,
+            ).update(sibling_update, synchronize_session="fetch")
         db.commit()
     return access_token
 

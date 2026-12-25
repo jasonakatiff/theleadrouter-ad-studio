@@ -228,11 +228,13 @@ class DeliveryProvider(FacebookService):
                 401,
                 403,
             }
+            from app.delivery.errors import META_RATE_LIMIT_CODES
+
             retryable = not permanent and (
                 response.status_code == 429
                 or response.status_code >= 500
                 or error.get("is_transient") is True
-                or code in {1, 2, 4, 17, 32, 613, 80004}
+                or code in ({1, 2} | META_RATE_LIMIT_CODES)
             )
             try:
                 retry_after = max(
@@ -363,11 +365,19 @@ def job_marker(job):
 
 
 def matches_job(job, remote):
-    creative = job.results.get("creative_id") or job.payload.get("creative_id")
-    return (
+    created_creative = job.results.get("creative_id")
+    supplied_creative = job.payload.get("creative_id")
+    creative = created_creative or supplied_creative
+    base_match = (
         str(remote.get("account_id")).removeprefix("act_")
         == job.account_id.removeprefix("act_")
         and str(remote.get("adset_id")) == job.payload["adset_id"]
         and str(remote.get("creative", {}).get("id")) == creative
-        and remote.get("creative", {}).get("name") == job_marker(job)
     )
+    if not base_match:
+        return False
+    # Jobs that reused an existing caller-supplied creative never wrote our launch
+    # marker onto the creative name, so skip the creative-name check for those.
+    if supplied_creative and not created_creative:
+        return True
+    return remote.get("creative", {}).get("name") == job_marker(job)

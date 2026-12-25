@@ -1,5 +1,6 @@
 """Native read adapter. No posting credentials or unfiltered provider payloads escape."""
 
+import logging
 import time
 from datetime import datetime, timezone
 from uuid import UUID
@@ -9,6 +10,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.schemas.platform import Pagination
+
+logger = logging.getLogger(__name__)
 
 LEADROUTER_ORIGIN = "https://theleadrouter.com"
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -92,21 +95,39 @@ def campaigns(key, account_type, limit=100, offset=0):
     )
     body = request_json(key, path, {"limit": limit, "offset": offset})
     try:
-        result = CampaignList.model_validate(
-            {**body, "fetchedAt": datetime.now(timezone.utc)}
-        )
-        page = result.pagination
+        raw_items = body.get("data")
+        if not isinstance(raw_items, list):
+            raise ValueError("Campaign list data must be a list")
+        page = Pagination.model_validate(body.get("pagination"))
         if (
-            len(result.data) > limit
+            len(raw_items) > limit
             or page.limit != limit
             or page.offset != offset
-            or page.total < offset + len(result.data)
-            and result.data
+            or page.total < offset + len(raw_items)
+            and raw_items
             or page.hasMore
-            and not result.data
+            and not raw_items
         ):
-            raise ValueError()
-        return result
+            raise ValueError("Campaign list pagination bounds failed")
+        valid_items = []
+        skipped = 0
+        for raw_item in raw_items:
+            try:
+                valid_items.append(Campaign.model_validate(raw_item))
+            except ValidationError:
+                skipped += 1
+        if skipped:
+            logger.warning(
+                "Skipped %d malformed LeadRouter campaign record(s) (limit=%d offset=%d)",
+                skipped,
+                limit,
+                offset,
+            )
+        return CampaignList(
+            data=valid_items,
+            pagination=page,
+            fetchedAt=datetime.now(timezone.utc),
+        )
     except (ValidationError, ValueError):
         raise HTTPException(
             502, "LeadRouter returned an invalid campaign list. Try again."

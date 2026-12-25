@@ -118,6 +118,11 @@ class ReconcileRequest(BaseModel):
     fb_ad_id: str = Field(pattern=r"^[0-9]+$")
 
 
+class ResolveEarlyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["retry", "abandon"]
+
+
 class RetryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     failure_id: UUID

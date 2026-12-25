@@ -1,3 +1,5 @@
+import { authenticatedFetch } from './authFetch';
+
 export const DELIVERY_API_ROOT = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 export const DELIVERY_PAGE_SIZE = 50;
 export const DELIVERY_POLL_MS = 5000;
@@ -6,9 +8,9 @@ export const DELIVERY_NOTIFICATION_POLL_MS = 30000;
 export async function deliveryRequest(path, { body, ...options } = {}) {
     const token = localStorage.getItem('accessToken');
     if (!token) throw new Error('Sign in to manage ad delivery');
-    const response = await fetch(`${DELIVERY_API_ROOT}/delivery${path}`, {
+    const response = await authenticatedFetch(`${DELIVERY_API_ROOT}/delivery${path}`, {
         ...options,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok) {
@@ -43,9 +45,8 @@ export async function prepareQueueMedia(creative) {
     }
     const form = new FormData();
     form.append('file', file);
-    const response = await fetch(`${DELIVERY_API_ROOT}/uploads/`, {
+    const response = await authenticatedFetch(`${DELIVERY_API_ROOT}/uploads/`, {
         method: 'POST', body: form,
-        headers: { Authorization: `Bearer ${localStorage.getItem('accessToken')}` },
     });
     if (!response.ok) throw new Error('Media upload failed');
     const uploaded = await response.json();
