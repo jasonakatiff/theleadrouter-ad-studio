@@ -1,5 +1,6 @@
 """Templates, prompts, ad styles, ad remix, and copy generation routers for creative_studio."""
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import sys
 from typing import Annotated, Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from sqlalchemy.sql import func
 from app.api.v1.uploads import ALLOWED_IMAGE_EXTENSIONS, MAX_IMAGE_SIZE
 from app.core.deps import require_permission
 from app.core.installation import InstallationError
+from app.core.rate_limit import limiter
 from app.database import get_db
 from app.schemas.ad_blueprint import (
     AdBlueprint,
@@ -123,14 +125,29 @@ def _is_valid_image_signature(ext: str, header: bytes) -> bool:
     }.get(ext, False)
 
 
+MAX_TEMPLATE_UPLOAD_FILES = 20
+
+
+def _write_template_bytes(file_path: Path, content: bytes) -> None:
+    with file_path.open("xb") as buffer:
+        buffer.write(content)
+
+
 @templates_router.post("/upload")
+@limiter.limit("20/minute")
 async def upload_winning_ad(
+    request: Request,
     images: List[UploadFile] = File(Ellipsis),
     _current_user: User = Depends(require_permission("templates:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     if not images:
         raise HTTPException(status_code=400, detail="At least one image file is required.")
+    if len(images) > MAX_TEMPLATE_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_TEMPLATE_UPLOAD_FILES} template images may be uploaded per request.",
+        )
 
     validated = []
     for image in images:
@@ -173,8 +190,7 @@ async def upload_winning_ad(
         for safe_name, ext, content in validated:
             filename = f"template_{uuid.uuid4()}{ext}"
             file_path = upload_dir / filename
-            with file_path.open("xb") as buffer:
-                buffer.write(content)
+            await asyncio.to_thread(_write_template_bytes, file_path, content)
             written_paths.append(file_path)
 
             new_ad = WinningAd(
@@ -738,8 +754,10 @@ Return ONLY valid JSON in this exact format:
 
 
 @copy_generation_router.post("/generate")
+@limiter.limit("20/minute")
 async def generate_copy(
-    request: CopyGenerationRequest,
+    payload: CopyGenerationRequest,
+    request: Request = None,
     _current_user: User = Depends(require_permission("ads:write")),
     db: Session = Depends(get_db),
 ):
@@ -749,7 +767,7 @@ async def generate_copy(
 
     key_fn("gemini", db)
     try:
-        prompt = _build_copy_prompt(request)
+        prompt = _build_copy_prompt(payload)
         response_text = (await gen_fn(prompt, db)).strip()
         if response_text.startswith("```json"):
             response_text = response_text[7:]
@@ -779,8 +797,10 @@ async def generate_copy(
 
 
 @copy_generation_router.post("/regenerate-field")
+@limiter.limit("30/minute")
 async def regenerate_field(
-    request: FieldRegenerationRequest,
+    payload: FieldRegenerationRequest,
+    request: Request = None,
     _current_user: User = Depends(require_permission("ads:write")),
     db: Session = Depends(get_db),
 ):
@@ -795,17 +815,17 @@ async def regenerate_field(
             "body": "Generate new body copy (under 125 characters for bullets, or up to 200 for storytelling)",
             "cta": "Generate a new call-to-action (under 20 characters)",
         }
-        prompt = f"""You are an expert ad copywriter. {field_prompts.get(request.field, 'Generate new copy')}.
+        prompt = f"""You are an expert ad copywriter. {field_prompts.get(payload.field, 'Generate new copy')}.
 
-BRAND VOICE: {request.brand.get('voice', 'Professional and friendly')}
-PRODUCT: {request.product.get('name')}
-TARGET AUDIENCE: {request.profile.get('demographics', 'General audience')}
-CAMPAIGN: {request.campaignDetails.get('offer')}
+BRAND VOICE: {payload.brand.get('voice', 'Professional and friendly')}
+PRODUCT: {payload.product.get('name')}
+TARGET AUDIENCE: {payload.profile.get('demographics', 'General audience')}
+CAMPAIGN: {payload.campaignDetails.get('offer')}
 
-Current {request.field}: {request.currentValue}
+Current {payload.field}: {payload.currentValue}
 
 Generate a DIFFERENT, fresh variation matching the brand voice and character limits.
-Return ONLY the new {request.field} text, nothing else."""
+Return ONLY the new {payload.field} text, nothing else."""
 
         response_text = await gen_fn(prompt, db)
         new_value = response_text.strip().strip('"').strip("'")

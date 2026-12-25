@@ -57,4 +57,6 @@ def update_brand(
     brand: BrandUpdate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    return service.update_brand(ctx.db, ctx.workspace_id, brand_id, brand)
+    return service.update_brand(
+        ctx.db, ctx.workspace_id, brand_id, brand, current_user=ctx.user
+    )

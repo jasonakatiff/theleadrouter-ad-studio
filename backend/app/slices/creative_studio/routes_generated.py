@@ -6,10 +6,10 @@ import sys
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 try:
@@ -20,6 +20,7 @@ except ImportError:
 from app.core.config import settings
 from app.core.deps import require_permission
 from app.core.installation import InstallationError
+from app.core.rate_limit import limiter
 from app.services.generation_provider import generation_failure, record_result
 from app.services.provider_settings import require_provider_key
 from app.slices.catalog import Brand, Product
@@ -36,6 +37,9 @@ def _shim(mod_name: str, attr: str, default: Any) -> Any:
     return getattr(mod, attr, default) if mod is not None else default
 
 
+MAX_IMAGES_PER_GENERATION_REQUEST = 20
+
+
 class ImageGenerationRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
@@ -50,6 +54,14 @@ class ImageGenerationRequest(BaseModel):
     model: str = "nano-banana-pro"
     customPrompt: Optional[str] = None
     useProductImage: bool = False
+
+    @model_validator(mode="after")
+    def validate_total_images(self):
+        if self.count * len(self.imageSizes) > MAX_IMAGES_PER_GENERATION_REQUEST:
+            raise ValueError(
+                f"At most {MAX_IMAGES_PER_GENERATION_REQUEST} images may be generated per request"
+            )
+        return self
 
 
 class GeneratedAdCreate(BaseModel):
@@ -180,8 +192,10 @@ generated_ads_router = APIRouter()
 
 
 @generated_ads_router.post("/generate-image")
+@limiter.limit("10/minute")
 async def generate_image(
-    request: ImageGenerationRequest,
+    payload: ImageGenerationRequest,
+    request: Request = None,
     current_user: User = Depends(require_permission("ads:write")),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
@@ -203,7 +217,7 @@ async def generate_image(
         )
     provider_client = fal_mod.AsyncClient(key=key)
 
-    for size in request.imageSizes:
+    for size in payload.imageSizes:
         width, height = size.get("width", 1080), size.get("height", 1080)
         if (
             type(width) is not int
@@ -215,11 +229,11 @@ async def generate_image(
                 "invalid_image_size", "Select a valid image size.", 422
             )
 
-    brand_id = request.brand.get("id") if request.brand else None
-    product_id = request.product.get("id") if request.product else None
+    brand_id = payload.brand.get("id") if payload.brand else None
+    product_id = payload.product.get("id") if payload.product else None
     template_id = (
-        request.template.get("id")
-        if request.template and request.template.get("type") != "style"
+        payload.template.get("id")
+        if payload.template and payload.template.get("type") != "style"
         else None
     )
     for model_cls, identity in (
@@ -244,23 +258,23 @@ async def generate_image(
     bundle_id = str(uuid.uuid4())
     images = []
 
-    for _ in range(request.count):
-        for size in request.imageSizes:
+    for _ in range(payload.count):
+        for size in payload.imageSizes:
             width, height = size.get("width", 1080), size.get("height", 1080)
             size_name = size.get("name", "Square")
-            prompt = build_comprehensive_prompt(request)
+            prompt = build_comprehensive_prompt(payload)
             arguments: dict[str, Any] = {
                 "prompt": prompt,
                 "aspect_ratio": get_fal_aspect_ratio(width, height),
             }
             model_id = (
                 "fal-ai/imagen4/preview"
-                if request.model == "imagen4"
+                if payload.model == "imagen4"
                 else "fal-ai/nano-banana-pro"
             )
-            if request.useProductImage and request.productShots:
+            if payload.useProductImage and payload.productShots:
                 model_id = "fal-ai/nano-banana-pro/edit"
-                arguments.update(image_urls=request.productShots, output_format="png")
+                arguments.update(image_urls=payload.productShots, output_format="png")
             try:
                 with redact_values(key):
                     handler = await provider_client.submit(model_id, arguments=arguments)
@@ -293,17 +307,17 @@ async def generate_image(
                 dimensions=f"{width}x{height}",
                 prompt=prompt,
                 ad_bundle_id=bundle_id,
-                headline=(request.copy or {}).get("headline"),
-                body=(request.copy or {}).get("body")
-                or (request.copy or {}).get("generatedCopy"),
-                cta=(request.copy or {}).get("cta"),
+                headline=(payload.copy or {}).get("headline"),
+                body=(payload.copy or {}).get("body")
+                or (payload.copy or {}).get("generatedCopy"),
+                cta=(payload.copy or {}).get("cta"),
                 generation_context={
-                    "template": request.template,
-                    "brand_colors": (request.brand or {}).get("colors"),
-                    "input_images": request.productShots
-                    if request.useProductImage
+                    "template": payload.template,
+                    "brand_colors": (payload.brand or {}).get("colors"),
+                    "input_images": payload.productShots
+                    if payload.useProductImage
                     else [],
-                    "model": request.model,
+                    "model": payload.model,
                 },
             )
             db.add(ad)

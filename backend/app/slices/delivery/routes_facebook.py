@@ -590,7 +590,8 @@ def save_campaign_locally(
 ):
     db = ctx.db
     try:
-        camp_id = campaign_data.get("id")
+        import uuid
+        camp_id = campaign_data.get("id") or str(uuid.uuid4())
         existing = (
             db.scalar(
                 with_workspace(
@@ -603,6 +604,8 @@ def save_campaign_locally(
             else None
         )
         if existing:
+            if existing.created_by_id and existing.created_by_id != current_user.id and not current_user.has_role("admin"):
+                raise HTTPException(status_code=403, detail="Campaign belongs to another buyer")
             return {"message": "Campaign already exists", "id": existing.id}
 
         currency = campaign_data.get("currency")
@@ -628,11 +631,14 @@ def save_campaign_locally(
         db.commit()
         db.refresh(new_campaign)
         return {"message": "Campaign saved locally", "id": new_campaign.id}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as exc:
         raise_if_budget_busy(exc)
         _capture(exc, "facebook.save_campaign_locally")
         db.rollback()
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="Error saving campaign locally")
 
 
 @facebook_router.post("/adsets/save")
@@ -643,7 +649,8 @@ def save_adset_locally(
 ):
     db = ctx.db
     try:
-        adset_id = adset_data.get("id")
+        import uuid
+        adset_id = adset_data.get("id") or str(uuid.uuid4())
         existing = (
             db.scalar(
                 with_workspace(
@@ -656,11 +663,28 @@ def save_adset_locally(
             else None
         )
         if existing:
+            if existing.created_by_id and existing.created_by_id != current_user.id and not current_user.has_role("admin"):
+                raise HTTPException(status_code=403, detail="AdSet belongs to another buyer")
             return {"message": "AdSet already exists", "id": existing.id}
 
         campaign_id = adset_data.get("campaignId")
         if not campaign_id:
             raise HTTPException(status_code=400, detail="campaignId is required")
+
+        parent_campaign = db.scalar(
+            with_workspace(
+                select(FacebookCampaign).where(FacebookCampaign.id == campaign_id),
+                ctx.workspace_id,
+                FacebookCampaign,
+            )
+        )
+        if (
+            parent_campaign
+            and parent_campaign.created_by_id
+            and parent_campaign.created_by_id != current_user.id
+            and not current_user.has_role("admin")
+        ):
+            raise HTTPException(status_code=403, detail="Parent campaign belongs to another buyer")
 
         currency = adset_data.get("currency")
         scale = currency_minor_unit_scale(currency)
@@ -757,12 +781,32 @@ def save_ad_locally(
         else:
             existing = None
         if existing:
+            if existing.created_by_id and existing.created_by_id != current_user.id and not current_user.has_role("admin"):
+                raise HTTPException(status_code=403, detail="Ad belongs to another buyer")
             return {"message": "Ad already saved locally", "id": existing.id}
 
+        adset_id = ad_data.get("adsetId")
+        if adset_id:
+            parent_adset = db.scalar(
+                with_workspace(
+                    select(FacebookAdSet).where(FacebookAdSet.id == adset_id),
+                    ctx.workspace_id,
+                    FacebookAdSet,
+                )
+            )
+            if (
+                parent_adset
+                and parent_adset.created_by_id
+                and parent_adset.created_by_id != current_user.id
+                and not current_user.has_role("admin")
+            ):
+                raise HTTPException(status_code=403, detail="Parent adset belongs to another buyer")
+
+        import uuid
         new_ad = FacebookAd(
             workspace_id=require_workspace_id(ctx.workspace_id),
             created_by_id=current_user.id,
-            id=local_id,
+            id=local_id or str(uuid.uuid4()),
             adset_id=ad_data.get("adsetId"),
             name=ad_data.get("name"),
             creative_name=ad_data.get("creativeName"),

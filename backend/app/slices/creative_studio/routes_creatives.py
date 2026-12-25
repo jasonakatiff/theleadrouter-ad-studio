@@ -362,22 +362,64 @@ def analyze(
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
     ws_id = require_workspace_id(ctx.workspace_id)
-    asset = get_asset(ctx.db, asset_id, user, workspace_id=ws_id)
+    # Read target metadata without holding a transaction advisory lock across external I/O
+    asset = ctx.db.scalar(
+        with_workspace(
+            select(CreativeAsset).where(CreativeAsset.id == asset_id),
+            ws_id,
+            CreativeAsset,
+        )
+    )
+    if not asset or asset.archived_at:
+        problem(404, "NOT_FOUND", "Creative not found")
     if asset.analysis_status == "ready":
         return asset_json(ctx.db, asset, user)
+    media_url = asset.media_url
+    media_type = asset.media_type
+    ctx.db.commit()
+
     analyze_fn = _shim("app.creatives.api", "analyze_media", analyze_media)
     capture_fn = _shim("app.creatives.api", "capture_exception", capture_exception)
+    lock_fn = _shim("app.creatives.api", "lock_asset", lock_asset)
     try:
-        values = analyze_fn(asset.media_url, asset.media_type)
+        values = analyze_fn(media_url, media_type)
         values["talent_gender"] = None
-        asset.metadata_values = CreativeMetadata.model_validate(values).model_dump()
+        validated_metadata = CreativeMetadata.model_validate(values).model_dump()
     except Exception as error:
         capture_fn(error, "creatives.analyze")
+        error_msg = failure_message(error)
+        lock_fn(ctx.db, asset_id)
+        asset = ctx.db.scalar(
+            with_workspace(
+                select(CreativeAsset).where(CreativeAsset.id == asset_id),
+                ws_id,
+                CreativeAsset,
+            )
+        )
+        if not asset or asset.archived_at:
+            problem(404, "NOT_FOUND", "Creative not found")
+        if asset.analysis_status == "ready":
+            return asset_json(ctx.db, asset, user)
         asset.analysis_status = "failed"
-        asset.analysis_error = failure_message(error)
+        asset.analysis_error = error_msg
         record_creative_event(ctx.db, asset, user.id, "analysis_failed", workspace_id=ws_id)
         ctx.db.commit()
         problem(502, "ANALYSIS_FAILED", asset.analysis_error)
+
+    # Re-acquire brief advisory lock only to persist the completed result
+    lock_fn(ctx.db, asset_id)
+    asset = ctx.db.scalar(
+        with_workspace(
+            select(CreativeAsset).where(CreativeAsset.id == asset_id),
+            ws_id,
+            CreativeAsset,
+        )
+    )
+    if not asset or asset.archived_at:
+        problem(404, "NOT_FOUND", "Creative not found")
+    if asset.analysis_status == "ready":
+        return asset_json(ctx.db, asset, user)
+    asset.metadata_values = validated_metadata
     asset.metadata_revision += 1
     asset.analysis_status = "ready"
     asset.analysis_error = None

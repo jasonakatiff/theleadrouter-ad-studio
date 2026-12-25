@@ -117,6 +117,7 @@ def update_brand(
     workspace_id: str,
     brand_id: str,
     payload: BrandUpdate,
+    current_user=None,
 ) -> Brand:
     ws_id = require_workspace_id(workspace_id)
     db_brand = (
@@ -127,6 +128,42 @@ def update_brand(
     if db_brand is None:
         raise HTTPException(status_code=404, detail="Brand not found")
 
+    existing_products = {p.id: p for p in db_brand.products}
+    incoming_products = payload.products or []
+    incoming_product_ids: set[str] = {p.id for p in incoming_products if p.id}
+
+    products_to_remove = [
+        prod for pid, prod in existing_products.items() if pid not in incoming_product_ids
+    ]
+    if (
+        products_to_remove
+        and current_user is not None
+        and not current_user.has_permission("products:delete")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission required: products:delete",
+        )
+
+    foreign_products = {}
+    for p in incoming_products:
+        if p.id and p.id not in existing_products:
+            reassigned = (
+                with_workspace(db.query(Product), ws_id, Product)
+                .filter(Product.id == p.id)
+                .first()
+            )
+            if reassigned is not None:
+                if current_user is not None and not (
+                    current_user.has_permission("products:write")
+                    and current_user.has_permission("products:delete")
+                ):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Cannot move products belonging to another brand without product permissions",
+                    )
+                foreign_products[p.id] = reassigned
+
     db_brand.name = payload.name
     db_brand.logo = payload.logo
     db_brand.voice = payload.voice
@@ -134,25 +171,15 @@ def update_brand(
     db_brand.secondary_color = payload.colors.secondary
     db_brand.highlight_color = payload.colors.highlight
 
-    existing_products = {p.id: p for p in db_brand.products}
-    incoming_product_ids: set[str] = set()
-
     if payload.products:
         for p in payload.products:
-            if p.id:
-                incoming_product_ids.add(p.id)
-
             if p.id and p.id in existing_products:
                 existing_product = existing_products[p.id]
                 existing_product.name = p.name
                 existing_product.description = p.description
                 existing_product.product_shots = p.product_shots
             elif p.id:
-                reassigned = (
-                    with_workspace(db.query(Product), ws_id, Product)
-                    .filter(Product.id == p.id)
-                    .first()
-                )
+                reassigned = foreign_products.get(p.id)
                 if reassigned is not None:
                     reassigned.brand_id = brand_id
                     reassigned.name = p.name
@@ -183,9 +210,8 @@ def update_brand(
                 )
                 incoming_product_ids.add(created_id)
 
-    for pid, prod in existing_products.items():
-        if pid not in incoming_product_ids:
-            db.delete(prod)
+    for prod in products_to_remove:
+        db.delete(prod)
 
     db.flush()
 
