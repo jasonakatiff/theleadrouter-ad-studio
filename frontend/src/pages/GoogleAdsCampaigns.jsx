@@ -38,6 +38,7 @@ export default function GoogleAdsCampaigns() {
     const [newName, setNewName] = useState('');
     const [newBudget, setNewBudget] = useState('');
     const [newKeywords, setNewKeywords] = useState('');
+    const [euPoliticalAd, setEuPoliticalAd] = useState(false);
     const [creating, setCreating] = useState(false);
     const [createPreview, setCreatePreview] = useState(null); // { name, budgetMicros, keywords, message }
 
@@ -193,8 +194,9 @@ export default function GoogleAdsCampaigns() {
         const budgetMicros = Math.round(budgetDollars * 1_000_000);
         const message = `Create "${name}" as a Search campaign with a daily budget of $${budgetDollars.toFixed(2)}. `
             + 'It will be created PAUSED -- no spending starts until you explicitly enable it.'
+            + (euPoliticalAd ? ' Declared as EU political advertising.' : ' Declared as non-political advertising (EU).')
             + (keywords.length ? ` Keywords: ${keywords.join(', ')}.` : '');
-        setCreatePreview({ name, budgetMicros, keywords, message });
+        setCreatePreview({ name, budgetMicros, keywords, containsEuPoliticalAdvertising: euPoliticalAd, message });
     };
 
     const handleConfirmCreate = async () => {
@@ -208,6 +210,7 @@ export default function GoogleAdsCampaigns() {
                     name: createPreview.name,
                     daily_budget_micros: createPreview.budgetMicros,
                     keywords: createPreview.keywords,
+                    contains_eu_political_advertising: createPreview.containsEuPoliticalAdvertising,
                     confirm: true,
                 }),
             });
@@ -219,6 +222,7 @@ export default function GoogleAdsCampaigns() {
             setNewName('');
             setNewBudget('');
             setNewKeywords('');
+            setEuPoliticalAd(false);
             setShowCreateForm(false);
             loadCampaigns();
         } catch (error) {
@@ -390,6 +394,14 @@ export default function GoogleAdsCampaigns() {
                             className="w-full border border-line-strong rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 focus:border-transparent"
                         />
                     </div>
+                    <label className="flex items-center gap-2 text-sm text-secondary">
+                        <input
+                            type="checkbox"
+                            checked={euPoliticalAd}
+                            onChange={(e) => setEuPoliticalAd(e.target.checked)}
+                        />
+                        This campaign contains EU political advertising
+                    </label>
                     <p className="text-xs text-muted">The campaign is created PAUSED. Nothing spends until you enable it from the table below.</p>
                     <div className="flex justify-end gap-3">
                         <button

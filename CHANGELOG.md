@@ -1,5 +1,12 @@
 # Changelog
 
+## Google Ads, TikTok Ads, scheduler, and async offload P1 fixes — unreleased
+
+- Create Google Ads budget, campaign, ad group, and keywords in one atomic mutate request with explicit EU political advertising declaration, dedicated non-shared budgets, RPC timeouts, and threadpool offloading.
+- Allow TikTok Ads OAuth connections without a refresh token, treat non-expiring long-lived access tokens as valid without refreshing, and query TikTok campaign performance with paginated GET requests that flatten nested dimensions and metrics.
+- Fix scheduled competitor search UTC timestamp comparison crash, stop scheduled runs from spawning duplicate active schedules, and restrict manual scheduler execution to admins.
+- Offload blocking R2 and local upload/delete I/O off the FastAPI async event loop.
+
 ## Security and Meta integration P1 hardening — unreleased
 
 - Stop sending Meta Ad Library tokens in query parameters and stop printing raw HTTP exception URLs to server logs.

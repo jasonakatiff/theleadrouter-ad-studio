@@ -67,6 +67,7 @@ class CreateCampaignRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     daily_budget_micros: int = Field(gt=0, le=MAX_PG_BIGINT)
     keywords: Optional[List[str]] = None
+    contains_eu_political_advertising: bool = False
     confirm: bool = False
 
 
@@ -433,6 +434,7 @@ async def create_campaign(
             name=body.name,
             daily_budget_micros=body.daily_budget_micros,
             keywords=body.keywords,
+            contains_eu_political_advertising=body.contains_eu_political_advertising,
         )
     except GoogleAdsConnectionError as exc:
         capture_exception(exc, "google_ads.create_campaign")
