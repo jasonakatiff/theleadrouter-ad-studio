@@ -22,6 +22,7 @@ class ProviderError(Exception):
         *,
         permanent=False,
         uncertain=False,
+        reset_report=False,
         error_code=None,
         http_status=None,
     ):
@@ -30,6 +31,7 @@ class ProviderError(Exception):
         self.retry_after = retry_after
         self.permanent = permanent
         self.uncertain = uncertain
+        self.reset_report = reset_report
         self.error_code = error_code
         self.http_status = http_status
 

@@ -436,3 +436,93 @@ def test_same_account_imports_keep_buyers_and_credentials_separate(
         assert (
             db.query(ManagedAd).filter_by(fb_ad_id="988").one().status_synced_at is None
         )
+
+
+def test_new_publish_revives_failed_syncs_and_clears_stale_report_state(
+    sessions, engine, buyer
+):
+    from app.delivery.models import StagedInsight
+
+    setup_ad(sessions, buyer)
+    with sessions() as db:
+        for sync in db.query(DeliverySync).filter_by(owner_id=buyer.id):
+            sync.status = "failed"
+            sync.failures = 4
+            sync.error_message = "Facebook import stopped"
+            if sync.kind == "performance":
+                sync.report_state = {"id": "stale-report", "phase": "poll"}
+                db.add(
+                    StagedInsight(
+                        sync_id=sync.id,
+                        ad_id="987",
+                        report_date=datetime.now(timezone.utc).date(),
+                        payload={"spend": "1.00"},
+                    )
+                )
+        db.commit()
+
+        job = enqueue(
+            db,
+            buyer.id,
+            "test-revive-sync",
+            "act_789",
+            "ad",
+            {
+                "name": "test-revive-ad",
+                "adset_id": "123",
+                "creative_id": "456",
+                "status": "PAUSED",
+            },
+        )
+        persist_ad(db, job, "999")
+
+    with sessions() as db:
+        syncs = db.query(DeliverySync).filter_by(owner_id=buyer.id).all()
+        assert len(syncs) == 2
+        for sync in syncs:
+            assert sync.status == "idle"
+            assert sync.failures == 0
+            assert sync.error_message is None
+            assert sync.report_state is None
+            assert sync.next_run_at <= datetime.now(timezone.utc) + timedelta(seconds=5)
+        assert db.query(StagedInsight).count() == 0
+
+
+def test_failed_async_report_status_resets_report_and_retries_fresh(
+    sessions, engine, buyer
+):
+    setup_ad(sessions, buyer)
+    today = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    row = {
+        "ad_id": "987",
+        "date_start": today,
+        "date_stop": today,
+        "impressions": "42",
+        "clicks": "2",
+        "spend": "1.25",
+        "actions": [],
+    }
+    provider = provider_for([row])
+    provider.start_report.side_effect = ["111111", "222222"]
+    provider.report_status.side_effect = [
+        {"id": "111111", "async_status": "Job Failed"},
+        {"id": "222222", "async_status": "Job Completed"},
+    ]
+
+    sync_tick(engine, lambda: provider)
+    with sessions() as db:
+        sync = db.query(DeliverySync).filter_by(kind="performance").one()
+        assert sync.status == "retry_wait"
+        assert sync.failures == 1
+        assert sync.report_state is None
+        sync.next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+
+    sync_tick(engine, lambda: provider)
+    assert provider.start_report.call_count == 2
+    with sessions() as db:
+        sync = db.query(DeliverySync).filter_by(kind="performance").one()
+        assert sync.status == "idle"
+        assert sync.failures == 0
+        assert sync.last_success_at is not None
+        assert db.query(AdInsight).one().spend == Decimal("1.25")

@@ -25,6 +25,9 @@ def retry_delay(failures, retry_after=0):
 
 def record_failure(db, sync, settings, error):
     sync.failures += 1
+    if getattr(error, "reset_report", False):
+        sync.report_state = None
+        db.execute(delete(StagedInsight).where(StagedInsight.sync_id == sync.id))
     delay = retry_delay(sync.failures, getattr(error, "retry_after", 0))
     now = utcnow()
     deadline = sync.run_started_at + timedelta(seconds=config.READ_DEADLINE_SECONDS)
@@ -44,12 +47,14 @@ def record_failure(db, sync, settings, error):
     db.commit()
 
 
-def revive_failed_syncs_for_user(db, owner_id, account_ids=None):
-    """Reset failed DeliverySync rows for a user back to idle after reconnecting Meta."""
+def revive_failed_syncs_for_user(db, owner_id, account_ids=None, workspace_id=None):
+    """Reset failed DeliverySync rows for a user back to idle after reconnecting Meta or publishing."""
     query = select(DeliverySync).where(
         DeliverySync.owner_id == owner_id,
         DeliverySync.status == "failed",
     )
+    if workspace_id is not None:
+        query = query.where(DeliverySync.workspace_id == workspace_id)
     if account_ids:
         normalized = [
             acc if str(acc).startswith("act_") else f"act_{acc}"
@@ -218,6 +223,12 @@ def import_performance(db, provider, sync, ads, settings):
             sync.next_run_at = utcnow()
         elif status in {"Job Not Started", "Job Started", "Job Running"}:
             sync.next_run_at = utcnow() + timedelta(seconds=settings.async_poll_seconds)
+        elif status in {"Job Failed", "Job Skipped"}:
+            raise ProviderError(
+                "Facebook async report failed",
+                retryable=True,
+                reset_report=True,
+            )
         else:
             raise ProviderError("Facebook report failed or returned an unknown status")
         return False

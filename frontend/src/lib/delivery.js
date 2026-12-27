@@ -7,7 +7,12 @@ export const DELIVERY_NOTIFICATION_POLL_MS = 30000;
 
 export async function deliveryRequest(path, { body, ...options } = {}) {
     const token = localStorage.getItem('accessToken');
-    if (!token) throw new Error('Sign in to manage ad delivery');
+    if (!token) {
+        const authError = new Error('Sign in to manage ad delivery');
+        authError.status = 401;
+        authError.isAuthError = true;
+        throw authError;
+    }
     const response = await authenticatedFetch(`${DELIVERY_API_ROOT}/delivery${path}`, {
         ...options,
         headers: { 'Content-Type': 'application/json' },
@@ -21,7 +26,10 @@ export async function deliveryRequest(path, { body, ...options } = {}) {
         } catch {
             message = `Server returned an unreadable error (${response.status})`;
         }
-        throw new Error(message);
+        const requestError = new Error(message);
+        requestError.status = response.status;
+        requestError.isAuthError = response.status === 401 || response.status === 403;
+        throw requestError;
     }
     return response.status === 204 ? null : response.json();
 }
