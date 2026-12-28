@@ -610,13 +610,12 @@ The backend performs the v2 bootstrap before the worker starts. Named volumes pr
 
 ## Contributing
 
-Contributions are welcome! Please:
+Contributions are welcome via fork and Pull Request! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, changelog fragments, and the checks required before opening a PR.
 
 1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/amazing-feature`
-3. Commit your changes: `git commit -m 'Add amazing feature'`
-4. Push to the branch: `git push origin feature/amazing-feature`
-5. Open a Pull Request
+2. Create a feature branch: `git checkout -b feat/short-description`
+3. Run `python3 scripts/gates/run_all.py` and the relevant test suite
+4. Push to your fork and open a Pull Request against `main`
 
 ---
 
