@@ -30,16 +30,44 @@ export function DeliveryNotifications() {
     useEffect(() => {
         const controller = new AbortController();
         let timer;
+        let stoppedOnAuth = false;
+        const schedule = () => {
+            if (controller.signal.aborted || stoppedOnAuth) return;
+            if (document.visibilityState === 'hidden') return;
+            clearTimeout(timer);
+            timer = setTimeout(poll, DELIVERY_NOTIFICATION_POLL_MS);
+        };
         const poll = async () => {
+            if (controller.signal.aborted || stoppedOnAuth || document.visibilityState === 'hidden') return;
             try { await load(controller.signal); }
-            catch (failure) { if (!controller.signal.aborted) setError(failure.message); }
-            if (!controller.signal.aborted) timer = setTimeout(poll, DELIVERY_NOTIFICATION_POLL_MS);
+            catch (failure) {
+                if (controller.signal.aborted) return;
+                setError(failure.message);
+                if (failure?.isAuthError || failure?.status === 401 || failure?.status === 403) {
+                    stoppedOnAuth = true;
+                    return;
+                }
+            }
+            schedule();
+        };
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') {
+                clearTimeout(timer);
+            } else if (!stoppedOnAuth && user?.id) {
+                clearTimeout(timer);
+                void poll();
+            }
         };
         seen.current = new Set();
         setData(null);
         setOpen(false);
-        if (user?.id) poll();
-        return () => { controller.abort(); clearTimeout(timer); };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        if (user?.id) void poll();
+        return () => {
+            controller.abort();
+            clearTimeout(timer);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
     }, [user?.id, load]);
     useEffect(() => {
         if (open) panel.current?.querySelector('button, a')?.focus();

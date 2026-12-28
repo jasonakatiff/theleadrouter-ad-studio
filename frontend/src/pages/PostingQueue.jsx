@@ -46,13 +46,41 @@ export function PostingQueue() {
     useEffect(() => {
         const controller = new AbortController();
         let timer;
-        const refresh = async () => {
-            try { await load(controller.signal); }
-            catch (failure) { if (!controller.signal.aborted) setError(failure.message); }
-            if (!controller.signal.aborted) timer = setTimeout(refresh, DELIVERY_POLL_MS);
+        let stoppedOnAuth = false;
+        const schedule = () => {
+            if (controller.signal.aborted || stoppedOnAuth) return;
+            if (document.visibilityState === 'hidden') return;
+            clearTimeout(timer);
+            timer = setTimeout(refresh, DELIVERY_POLL_MS);
         };
-        refresh();
-        return () => { controller.abort(); clearTimeout(timer); };
+        const refresh = async () => {
+            if (controller.signal.aborted || stoppedOnAuth || document.visibilityState === 'hidden') return;
+            try { await load(controller.signal); }
+            catch (failure) {
+                if (controller.signal.aborted) return;
+                setError(failure.message);
+                if (failure?.isAuthError || failure?.status === 401 || failure?.status === 403) {
+                    stoppedOnAuth = true;
+                    return;
+                }
+            }
+            schedule();
+        };
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') {
+                clearTimeout(timer);
+            } else if (!stoppedOnAuth) {
+                clearTimeout(timer);
+                void refresh();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        void refresh();
+        return () => {
+            controller.abort();
+            clearTimeout(timer);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
     }, [load]);
 
     const act = async (operation, message) => {

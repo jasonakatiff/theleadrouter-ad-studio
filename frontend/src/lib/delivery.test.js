@@ -14,6 +14,15 @@ describe('delivery requests', () => {
         fetch.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: { message: 'Different input' } }) });
         await expect(deliveryRequest('/launches', { method: 'POST', body: {} })).rejects.toThrow('Different input');
     });
+    it('marks 401 delivery errors as auth failures', async () => {
+        localStorage.getItem.mockImplementation((k) => (k === 'accessToken' ? 'expired-token' : null));
+        fetch.mockResolvedValue({ ok: false, status: 401, json: async () => ({ detail: 'Could not validate credentials' }) });
+        await expect(deliveryRequest('/notifications?limit=20')).rejects.toMatchObject({
+            message: 'Could not validate credentials',
+            status: 401,
+            isAuthError: true,
+        });
+    });
     it('rejects a local upload that cannot survive worker restarts', async () => {
         fetch.mockResolvedValue({ ok: true, json: async () => ({ url: '/uploads/test.png' }) });
         await expect(prepareQueueMedia({ file: new File(['test'], 'test.png', { type: 'image/png' }) })).rejects.toThrow('shared storage');

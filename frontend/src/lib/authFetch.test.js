@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authenticatedFetch, resetRefreshState } from './authFetch';
+import { AUTH_EXPIRED_EVENT, authenticatedFetch, resetRefreshState } from './authFetch';
 
 describe('authenticatedFetch', () => {
     let store;
@@ -13,6 +13,9 @@ describe('authenticatedFetch', () => {
         localStorage.getItem.mockImplementation((k) => store[k] ?? null);
         localStorage.setItem.mockImplementation((k, v) => {
             store[k] = String(v);
+        });
+        localStorage.removeItem.mockImplementation((k) => {
+            delete store[k];
         });
     });
 
@@ -75,5 +78,37 @@ describe('authenticatedFetch', () => {
         expect(r1.status).toBe(200);
         expect(r2.status).toBe(200);
         expect(refreshCalls).toBe(1);
+    });
+
+    it('clears tokens and dispatches auth-expired when refresh returns 401', async () => {
+        const onExpired = vi.fn();
+        window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+        vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce({ ok: false, status: 401 })
+            .mockResolvedValueOnce({ ok: false, status: 401 });
+
+        const response = await authenticatedFetch('http://localhost:8000/api/v1/delivery/notifications');
+        window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+
+        expect(response.status).toBe(401);
+        expect(store.accessToken).toBeUndefined();
+        expect(store.refreshToken).toBeUndefined();
+        expect(onExpired).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps tokens when refresh fails with a transient 500 error', async () => {
+        const onExpired = vi.fn();
+        window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+        vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce({ ok: false, status: 401 })
+            .mockResolvedValueOnce({ ok: false, status: 500 });
+
+        const response = await authenticatedFetch('http://localhost:8000/api/v1/delivery/notifications');
+        window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+
+        expect(response.status).toBe(401);
+        expect(store.accessToken).toBe('expired-access-token');
+        expect(store.refreshToken).toBe('valid-refresh-token');
+        expect(onExpired).not.toHaveBeenCalled();
     });
 });

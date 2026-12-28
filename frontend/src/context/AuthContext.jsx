@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { AUTH_EXPIRED_EVENT } from '../lib/authFetch';
 
 const AuthContext = createContext();
 
@@ -62,6 +63,16 @@ export const AuthProvider = ({ children }) => {
 
         return () => clearInterval(refreshInterval);
     }, [refreshToken]);
+
+    useEffect(() => {
+        const handleExpired = () => {
+            setUser(null);
+            setAccessToken(null);
+            setRefreshToken(null);
+        };
+        window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+        return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    }, []);
 
     // `token` must be passed explicitly right after a refresh: the `accessToken`
     // state captured by this closure is still the old value until the next

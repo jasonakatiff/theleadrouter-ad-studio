@@ -287,6 +287,11 @@ def persist_ad(db, job, fb_ad_id):
             )
             .on_conflict_do_nothing(constraint="uq_delivery_sync")
         )
+    from app.delivery.sync import revive_failed_syncs_for_user
+
+    revive_failed_syncs_for_user(
+        db, job.owner_id, account_ids=[job.account_id], workspace_id=resolved_ws
+    )
     job.results = {**result, "ad_id": fb_ad_id}
     job.status, job.stage, job.error_message = "succeeded", "complete", None
     job.finished_at = utcnow()

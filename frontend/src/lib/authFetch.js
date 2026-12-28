@@ -1,9 +1,25 @@
 const API_ROOT = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
+export const AUTH_EXPIRED_EVENT = 'adstudio:auth-expired';
+
 let inFlightRefresh = null;
 
 export function resetRefreshState() {
     inFlightRefresh = null;
+}
+
+export function isAuthFailure(error) {
+    return Boolean(
+        error && (error.isAuthError || error.status === 401 || error.status === 403),
+    );
+}
+
+function expireSession() {
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+    }
 }
 
 export async function refreshSessionToken() {
@@ -18,7 +34,12 @@ export async function refreshSessionToken() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ refresh_token: refreshToken }),
             });
-            if (!response.ok) return null;
+            if (!response.ok) {
+                if (response.status === 401 || response.status === 403) {
+                    expireSession();
+                }
+                return null;
+            }
             const data = await response.json();
             if (!data?.access_token) return null;
             localStorage.setItem('accessToken', data.access_token);
@@ -49,10 +70,14 @@ export async function authenticatedFetch(url, options = {}) {
 
     const initialToken = localStorage.getItem('accessToken');
     let response = await fetch(url, withToken(initialToken));
-    if (response.status === 401 && localStorage.getItem('refreshToken')) {
-        const refreshed = await refreshSessionToken();
-        if (refreshed) {
-            response = await fetch(url, withToken(refreshed));
+    if (response.status === 401) {
+        if (localStorage.getItem('refreshToken')) {
+            const refreshed = await refreshSessionToken();
+            if (refreshed) {
+                response = await fetch(url, withToken(refreshed));
+            }
+        } else if (initialToken) {
+            expireSession();
         }
     }
     return response;

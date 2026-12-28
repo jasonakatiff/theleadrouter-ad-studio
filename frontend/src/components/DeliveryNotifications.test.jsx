@@ -23,3 +23,41 @@ test('notification polling failure is visible instead of reporting zero failures
     fireEvent.click(await screen.findByRole('button', { name: 'Posting notifications unavailable' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Notifications unavailable');
 });
+test('stops polling after a 401 auth failure instead of spamming the backend', async () => {
+    vi.useFakeTimers();
+    try {
+        const authError = Object.assign(new Error('Could not validate credentials'), { status: 401, isAuthError: true });
+        deliveryRequest.mockRejectedValue(authError);
+        render(<MemoryRouter><DeliveryNotifications /></MemoryRouter>);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(deliveryRequest).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(90000);
+        expect(deliveryRequest).toHaveBeenCalledTimes(1);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+test('pauses notification polling while the tab is hidden and resumes when visible', async () => {
+    vi.useFakeTimers();
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let visibility = 'hidden';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    try {
+        deliveryRequest.mockResolvedValue({ data: [], pagination: { total: 0 } });
+        render(<MemoryRouter><DeliveryNotifications /></MemoryRouter>);
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(deliveryRequest).not.toHaveBeenCalled();
+
+        visibility = 'visible';
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(deliveryRequest).toHaveBeenCalledTimes(1);
+    } finally {
+        if (originalVisibility) {
+            Object.defineProperty(document, 'visibilityState', originalVisibility);
+        } else {
+            delete document.visibilityState;
+        }
+        vi.useRealTimers();
+    }
+});
