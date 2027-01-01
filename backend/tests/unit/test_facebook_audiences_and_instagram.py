@@ -906,8 +906,9 @@ def test_create_creative_recovers_pbia_on_concurrent_create_and_skips_fb_only(mo
 
     params = fake_account.create_ad_creative.call_args.kwargs["params"]
     assert params["object_story_spec"]["instagram_user_id"] == "17841488888888888"
-    # PBIA creation must not poison the creative API write counter and strand jobs on deferral.
+    # PBIA creation must not poison the creative or page API write counters.
     assert service.api._budget_writes == 0
+    assert page_api_sentinel._budget_writes == 0
 
     # Facebook-only placement skips PBIA lookup/creation altogether.
     calls["get_pbia"] = 0
@@ -1006,6 +1007,27 @@ def test_create_creative_does_not_retry_unrelated_code_100_and_resets_write_coun
             "act_123",
         )
     assert fake_account.create_ad_creative.call_count == 1
+
+    # Transient code-100 IG errors and generic actor errors must not trigger fallback retry.
+    for non_retry_err in (
+        _meta_error(status=400, code=100, message="Invalid instagram_user_id", is_transient=True),
+        _meta_error(status=400, code=100, message="Invalid actor_id parameter"),
+    ):
+        fake_account.create_ad_creative.reset_mock()
+        fake_account.create_ad_creative.side_effect = non_retry_err
+        with pytest.raises(FacebookRequestError):
+            service.create_creative(
+                {
+                    "name": "No Fallback Ad",
+                    "page_id": "529080253625111",
+                    "image_hash": "hash123",
+                    "primary_text": "Body",
+                    "headline": "Headline",
+                    "website_url": "https://example.com",
+                },
+                "act_123",
+            )
+        assert fake_account.create_ad_creative.call_count == 1
 
     # On an IG-specific rejection followed by a deferral, write counter was rolled back.
     deferred = RequestDeferred(datetime.now(timezone.utc) + timedelta(seconds=30))

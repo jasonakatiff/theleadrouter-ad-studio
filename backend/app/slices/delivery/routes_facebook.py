@@ -722,7 +722,7 @@ def save_adset_locally(
             bid_strategy=adset_data.get("bidStrategy"),
             bid_amount=bid_amount,
             bid_amount_minor=bid_amount_minor,
-            targeting=adset_data.get("targeting"),
+            targeting=None if adset_data.get("isExisting") else adset_data.get("targeting"),
             pixel_id=adset_data.get("pixelId"),
             conversion_event=adset_data.get("conversionEvent"),
             status=adset_data.get("status"),

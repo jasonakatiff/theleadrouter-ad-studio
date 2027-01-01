@@ -48,6 +48,8 @@ def _is_instagram_identity_rejection(exc):
         return False
     body = exc.body() if callable(getattr(exc, "body", None)) else None
     err = body.get("error") if isinstance(body, Mapping) else None
+    if isinstance(err, Mapping) and err.get("is_transient"):
+        return False
     parts = [
         str(exc.api_error_message() or ""),
         str(err.get("message") or "") if isinstance(err, Mapping) else "",
@@ -56,8 +58,7 @@ def _is_instagram_identity_rejection(exc):
     ]
     haystack = " ".join(parts).casefold()
     return any(
-        needle in haystack
-        for needle in ("instagram", "actor", "identity", "page_backed", "pbia")
+        needle in haystack for needle in ("instagram", "page_backed", "pbia")
     )
 
 
@@ -617,6 +618,8 @@ def resolve_page_backed_instagram_id(
                 raise
             except Exception as exc:
                 if _is_expected_meta_capability_error(exc):
+                    if hasattr(page_api, "_budget_writes"):
+                        page_api._budget_writes = 0
                     try:
                         recovered_id = fetch_existing_pbia()
                         if recovered_id:
