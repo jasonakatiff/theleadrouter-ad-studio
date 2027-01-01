@@ -20,7 +20,7 @@ from app.delivery.errors import classify_write_error
 from app.delivery.recovery import notify_failure
 from app.delivery.provider import DeliveryProvider, ProviderError, job_marker
 from app.delivery.budget import RequestDeferred
-from app.models import FacebookAd, User
+from app.models import FacebookAd, FacebookAdSet, User
 from app.slices.rls import activate_system_rls
 from app.slices.workspace_scope import require_workspace_id, with_workspace
 
@@ -573,8 +573,27 @@ def posting_tick(engine, provider_factory=None):
                     )
                     db.commit()
             elif job.stage == "creative":
+                include_ig = True
+                if p.get("local_adset_id"):
+                    adset = db.get(FacebookAdSet, p["local_adset_id"])
+                    platforms = (
+                        adset.targeting.get("publisher_platforms")
+                        if adset and isinstance(adset.targeting, dict)
+                        else None
+                    )
+                    if (
+                        isinstance(platforms, list)
+                        and platforms
+                        and "instagram" not in platforms
+                    ):
+                        include_ig = False
                 creative = provider.create_creative(
-                    {**p, **job.results, "name": job_marker(job)},
+                    {
+                        **p,
+                        **job.results,
+                        "name": job_marker(job),
+                        "include_instagram_placements": include_ig,
+                    },
                     job.account_id,
                 )
                 advance(db, job, "ad", {"creative_id": str(creative["id"])})

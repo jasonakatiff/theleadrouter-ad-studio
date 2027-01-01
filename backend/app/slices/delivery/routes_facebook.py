@@ -673,6 +673,12 @@ def save_adset_locally(
         if existing:
             if existing.created_by_id and existing.created_by_id != current_user.id and not current_user.has_role("admin"):
                 raise HTTPException(status_code=403, detail="AdSet belongs to another buyer")
+            if adset_data.get("isExisting"):
+                existing.targeting = None
+                db.commit()
+            elif isinstance(adset_data.get("targeting"), dict):
+                existing.targeting = adset_data["targeting"]
+                db.commit()
             return {"message": "AdSet already exists", "id": existing.id}
 
         campaign_id = adset_data.get("campaignId")
@@ -716,7 +722,7 @@ def save_adset_locally(
             bid_strategy=adset_data.get("bidStrategy"),
             bid_amount=bid_amount,
             bid_amount_minor=bid_amount_minor,
-            targeting=adset_data.get("targeting"),
+            targeting=None if adset_data.get("isExisting") else adset_data.get("targeting"),
             pixel_id=adset_data.get("pixelId"),
             conversion_event=adset_data.get("conversionEvent"),
             status=adset_data.get("status"),

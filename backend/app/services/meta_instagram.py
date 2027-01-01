@@ -2,9 +2,105 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
+
+from facebook_business.exceptions import FacebookRequestError
+
+from app.delivery.errors import META_RATE_LIMIT_CODES
+
+EXPECTED_CAPABILITY_ERROR_CODES = frozenset({3, 10, 100, 190})
+
 
 def _is_usable_engine(engine):
     return engine is not None and not hasattr(engine, "assert_called")
+
+
+def _as_mapping_dict(value):
+    if isinstance(value, Mapping):
+        return dict(value)
+    return None
+
+
+def _is_expected_meta_capability_error(exc):
+    if not isinstance(exc, FacebookRequestError):
+        return False
+    status = exc.http_status()
+    code = exc.api_error_code()
+    body = exc.body() if callable(getattr(exc, "body", None)) else None
+    is_transient = bool(
+        isinstance(body, Mapping)
+        and isinstance(body.get("error"), Mapping)
+        and body["error"].get("is_transient")
+    )
+    if is_transient or code in META_RATE_LIMIT_CODES:
+        return False
+    if status in {401, 403}:
+        return True
+    if status == 400:
+        return code in EXPECTED_CAPABILITY_ERROR_CODES or (
+            isinstance(code, int) and 200 <= code <= 299
+        )
+    return False
+
+
+def _is_instagram_identity_rejection(exc):
+    if exc.http_status() != 400 or exc.api_error_code() != 100:
+        return False
+    body = exc.body() if callable(getattr(exc, "body", None)) else None
+    err = body.get("error") if isinstance(body, Mapping) else None
+    if isinstance(err, Mapping) and err.get("is_transient"):
+        return False
+    parts = [
+        str(exc.api_error_message() or ""),
+        str(err.get("message") or "") if isinstance(err, Mapping) else "",
+        str(err.get("error_user_msg") or "") if isinstance(err, Mapping) else "",
+        str(err.get("error_user_title") or "") if isinstance(err, Mapping) else "",
+    ]
+    haystack = " ".join(parts).casefold()
+    return any(
+        needle in haystack for needle in ("instagram", "page_backed", "pbia")
+    )
+
+
+def _has_linked_ig_id(data):
+    if not isinstance(data, Mapping):
+        return False
+    for field_name in ("connected_instagram_account", "instagram_business_account"):
+        linked = _as_mapping_dict(data.get(field_name))
+        if linked and str(linked.get("id") or "").strip():
+            return True
+    return False
+
+
+def _build_page_api(service, page_token, normalized_account_id):
+    from app.delivery.budget import create_api
+
+    parent_api = getattr(service, "api", None)
+    session = getattr(parent_api, "_session", None)
+    app_id = (
+        getattr(service, "app_id", None)
+        or getattr(session, "app_id", None)
+        or os.getenv("FACEBOOK_APP_ID")
+        or os.getenv("VITE_FACEBOOK_APP_ID")
+    )
+    app_secret = (
+        getattr(service, "app_secret", None)
+        or getattr(session, "app_secret", None)
+        or os.getenv("FACEBOOK_APP_SECRET")
+        or os.getenv("VITE_FACEBOOK_APP_SECRET")
+    )
+    lane = getattr(parent_api, "_budget_lane", "interactive")
+    budget = getattr(parent_api, "_request_budget", None)
+    page_api = create_api(
+        access_token=page_token,
+        app_id=app_id,
+        app_secret=app_secret,
+        lane=lane,
+        budget=budget,
+    )
+    page_api._budget_account_id = normalized_account_id
+    return page_api
 
 
 def fetch_page_instagram_candidates(
@@ -24,6 +120,14 @@ def fetch_page_instagram_candidates(
     page_token = None
     any_succeeded = False
     first_error = None
+    has_transient_error = False
+
+    def record_error(exc):
+        nonlocal first_error, has_transient_error
+        if first_error is None:
+            first_error = exc
+        if not _is_expected_meta_capability_error(exc):
+            has_transient_error = True
 
     combined_fields = [
         "id",
@@ -59,8 +163,8 @@ def fetch_page_instagram_candidates(
                 "connected_instagram_account",
                 "instagram_business_account",
             ):
-                linked = combined.get(field_name)
-                if isinstance(linked, dict):
+                linked = _as_mapping_dict(combined.get(field_name))
+                if linked is not None:
                     candidates.append(linked)
     except RequestDeferred:
         raise
@@ -88,10 +192,14 @@ def fetch_page_instagram_candidates(
                     raise
                 except Exception as exc:
                     last_exc = exc
-            if last_exc is not None and first_error is None:
-                first_error = last_exc
-            linked = data.get(field_name) if isinstance(data, dict) else None
-            if isinstance(linked, dict):
+            if last_exc is not None:
+                record_error(last_exc)
+            linked = (
+                _as_mapping_dict(data.get(field_name))
+                if isinstance(data, Mapping)
+                else None
+            )
+            if linked is not None:
                 candidates.append(linked)
 
         if not use_page_token_edges and not page_token:
@@ -102,7 +210,8 @@ def fetch_page_instagram_candidates(
                     page_token = raw_token.strip()
             except RequestDeferred:
                 raise
-            except Exception:
+            except Exception as exc:
+                record_error(exc)
                 page_token = None
 
     if use_page_token_edges:
@@ -119,8 +228,7 @@ def fetch_page_instagram_candidates(
         except RequestDeferred:
             raise
         except Exception as exc:
-            if first_error is None:
-                first_error = exc
+            record_error(exc)
 
         if hasattr(page_obj, "get_page_backed_instagram_accounts"):
             try:
@@ -136,10 +244,17 @@ def fetch_page_instagram_candidates(
             except RequestDeferred:
                 raise
             except Exception as exc:
-                if first_error is None:
-                    first_error = exc
+                record_error(exc)
 
-    return candidates, page_backed, page_name, page_token, any_succeeded, first_error
+    return (
+        candidates,
+        page_backed,
+        page_name,
+        page_token,
+        any_succeeded,
+        first_error,
+        has_transient_error,
+    )
 
 
 def discover_instagram_accounts(
@@ -159,13 +274,27 @@ def discover_instagram_accounts(
         validate_object_id(page_id, "Facebook page ID") if page_id else None
     )
 
+    engine = getattr(getattr(service.api, "_request_budget", None), "engine", None)
+    if force_refresh and normalized_page_id and _is_usable_engine(engine):
+        from app.delivery.cache import invalidate_metadata_pattern
+
+        try:
+            invalidate_metadata_pattern(
+                f"page_backed_ig:v2:%:{normalized_page_id}",
+                service.access_token,
+                engine,
+            )
+        except Exception:
+            pass
+
     def load():
-        from app.delivery.budget import RequestDeferred, create_api
+        from app.delivery.budget import RequestDeferred
 
         account = service._get_account(normalized_account_id)
         merged = {}
         any_succeeded = False
         primary_error = None
+        has_transient_error = False
         partial_state = {"partial": False}
 
         def add_accounts(
@@ -179,7 +308,9 @@ def discover_instagram_accounts(
             for raw in raw_items:
                 if not raw:
                     continue
-                item = dict(raw) if not isinstance(raw, dict) else raw
+                item = dict(raw) if isinstance(raw, Mapping) else raw
+                if not isinstance(item, dict):
+                    continue
                 ig_id = str(item.get("id") or "").strip()
                 if not ig_id:
                     continue
@@ -200,8 +331,10 @@ def discover_instagram_accounts(
                 else:
                     if from_page:
                         existing["is_page_account"] = True
-                    if not page_backed and existing.get("is_page_backed"):
+                    if from_page and not page_backed and existing.get("is_page_backed"):
                         existing.pop("is_page_backed", None)
+                    elif page_backed and not existing.get("is_page_account"):
+                        existing["is_page_backed"] = True
                     if not existing["username"] and username:
                         existing["username"] = username
                     if (not existing["name"] or existing["name"] == ig_id) and (
@@ -218,6 +351,7 @@ def discover_instagram_accounts(
                 page_token,
                 page_ok,
                 page_err,
+                page_transient,
             ) = fetch_page_instagram_candidates(
                 service.api,
                 normalized_page_id,
@@ -229,16 +363,11 @@ def discover_instagram_accounts(
                 any_succeeded = True
             if page_err is not None and primary_error is None:
                 primary_error = page_err
+            if page_transient:
+                has_transient_error = True
             found_real_page_ig = add_accounts(page_candidates, from_page=True)
             if not found_real_page_ig and page_token:
-                budget = getattr(service.api, "_request_budget", None)
-                page_api = create_api(
-                    access_token=page_token,
-                    app_id=service.app_id,
-                    app_secret=service.app_secret,
-                    budget=budget,
-                )
-                page_api._budget_account_id = normalized_account_id
+                page_api = _build_page_api(service, page_token, normalized_account_id)
                 (
                     token_candidates,
                     token_pbia,
@@ -246,6 +375,7 @@ def discover_instagram_accounts(
                     _ignored_token,
                     token_ok,
                     token_err,
+                    token_transient,
                 ) = fetch_page_instagram_candidates(
                     page_api,
                     normalized_page_id,
@@ -257,6 +387,8 @@ def discover_instagram_accounts(
                     any_succeeded = True
                 if token_err is not None and primary_error is None:
                     primary_error = token_err
+                if token_transient:
+                    has_transient_error = True
                 resolved_page_name = page_name or token_page_name
                 add_accounts(
                     token_candidates,
@@ -295,6 +427,8 @@ def discover_instagram_accounts(
             except Exception as exc:
                 if primary_error is None:
                     primary_error = exc
+                if not _is_expected_meta_capability_error(exc):
+                    has_transient_error = True
 
         if not any_succeeded and primary_error is not None:
             raise primary_error
@@ -312,13 +446,12 @@ def discover_instagram_accounts(
                 ).casefold(),
             ),
         )
-        if partial_state["partial"]:
+        if partial_state["partial"] or has_transient_error:
             from app.delivery.cache import PartialResult
 
             return PartialResult(result)
         return result
 
-    engine = getattr(getattr(service.api, "_request_budget", None), "engine", None)
     if _is_usable_engine(engine):
         from app.delivery import config
         from app.delivery.cache import cached_metadata
@@ -344,6 +477,18 @@ def discover_instagram_accounts(
     return direct.payload if isinstance(direct, PartialResult) else direct
 
 
+def _raise_transient_lookup_error(exc):
+    from app.delivery.errors import PostingError
+
+    raise PostingError(
+        "META_IG_LOOKUP_TRANSIENT",
+        "Temporary Meta error while resolving the Facebook Page's Instagram identity. Retrying automatically.",
+        safe_to_retry=True,
+        automatic=True,
+        retry_allowed=True,
+    ) from exc
+
+
 def resolve_page_backed_instagram_id(
     service,
     page_id,
@@ -364,82 +509,219 @@ def resolve_page_backed_instagram_id(
             raw_text if raw_text.startswith("act_") else f"act_{raw_text}"
         )
 
+    engine = getattr(getattr(api, "_request_budget", None), "engine", None)
+
     def load():
-        from app.delivery.budget import RequestDeferred, create_api
-        from app.delivery.cache import PartialResult
+        from app.delivery.budget import RequestDeferred
 
         page_token = None
+        user_page_obj = page_cls(raw_page, api=api)
+        combined = None
         try:
-            token_data = dict(
-                page_cls(raw_page, api=api).api_get(fields=["access_token"])
+            combined = dict(
+                user_page_obj.api_get(
+                    fields=[
+                        "access_token",
+                        "connected_instagram_account{id}",
+                        "instagram_business_account{id}",
+                    ]
+                )
             )
-            raw_token = token_data.get("access_token")
-            if isinstance(raw_token, str) and raw_token.strip():
-                page_token = raw_token.strip()
         except RequestDeferred:
             raise
-        except Exception:
-            return PartialResult(None)
-
-        if not page_token:
-            return PartialResult(None)
-
-        budget = getattr(api, "_request_budget", None)
-        page_api = create_api(
-            access_token=page_token,
-            app_id=getattr(service, "app_id", None),
-            app_secret=getattr(service, "app_secret", None),
-            budget=budget,
-        )
-        page_api._budget_account_id = normalized_account_id
-        page_obj = page_cls(raw_page, api=page_api)
-
-        if hasattr(page_obj, "get_page_backed_instagram_accounts"):
+        except Exception as exc:
+            if not _is_expected_meta_capability_error(exc):
+                _raise_transient_lookup_error(exc)
             try:
-                existing = service._collect_cursor(
-                    page_obj.get_page_backed_instagram_accounts(
-                        fields=["id"],
-                        params={"limit": 5, "summary": False},
-                    ),
-                    max_items=5,
-                    allow_partial=True,
-                )
-                for row in existing:
-                    ig_id = str(row.get("id") or "").strip()
-                    if ig_id.isdigit():
-                        return ig_id
+                combined = dict(user_page_obj.api_get(fields=["access_token"]))
             except RequestDeferred:
                 raise
-            except Exception:
-                return PartialResult(None)
+            except Exception as token_exc:
+                if _is_expected_meta_capability_error(token_exc):
+                    return {"status": "unavailable", "id": None}
+                _raise_transient_lookup_error(token_exc)
+
+        if _has_linked_ig_id(combined):
+            return {"status": "has_linked_ig", "id": None}
+
+        raw_token = combined.get("access_token") if isinstance(combined, Mapping) else None
+        if isinstance(raw_token, str) and raw_token.strip():
+            page_token = raw_token.strip()
+        if not page_token:
+            return {"status": "unavailable", "id": None}
+
+        page_api = _build_page_api(service, page_token, normalized_account_id)
+        page_obj = page_cls(raw_page, api=page_api)
+
+        try:
+            linked_check = dict(
+                page_obj.api_get(
+                    fields=[
+                        "connected_instagram_account{id}",
+                        "instagram_business_account{id}",
+                    ]
+                )
+            )
+            if _has_linked_ig_id(linked_check):
+                return {"status": "has_linked_ig", "id": None}
+        except RequestDeferred:
+            raise
+        except Exception as exc:
+            if not _is_expected_meta_capability_error(exc):
+                _raise_transient_lookup_error(exc)
+
+        def fetch_existing_pbia():
+            if not hasattr(page_obj, "get_page_backed_instagram_accounts"):
+                return None
+            existing = service._collect_cursor(
+                page_obj.get_page_backed_instagram_accounts(
+                    fields=["id"],
+                    params={"limit": 5, "summary": False},
+                ),
+                max_items=5,
+                allow_partial=True,
+            )
+            for row in existing:
+                ig_id = str(row.get("id") or "").strip()
+                if ig_id.isdigit():
+                    return ig_id
+            return None
+
+        try:
+            existing_id = fetch_existing_pbia()
+            if existing_id:
+                return {"status": "pbia", "id": existing_id}
+        except RequestDeferred:
+            raise
+        except Exception as exc:
+            if _is_expected_meta_capability_error(exc):
+                return {"status": "unavailable", "id": None}
+            _raise_transient_lookup_error(exc)
 
         if hasattr(page_obj, "create_page_backed_instagram_account"):
             try:
                 created = dict(page_obj.create_page_backed_instagram_account())
                 ig_id = str(created.get("id") or "").strip()
                 if ig_id.isdigit():
-                    return ig_id
+                    if _is_usable_engine(engine):
+                        from app.delivery.cache import invalidate_metadata_pattern
+
+                        try:
+                            invalidate_metadata_pattern(
+                                f"instagram_accounts:v3:%:{raw_page}",
+                                getattr(service, "access_token", None),
+                                engine,
+                            )
+                        except Exception:
+                            pass
+                    return {"status": "pbia", "id": ig_id}
             except RequestDeferred:
                 raise
-            except Exception:
-                return PartialResult(None)
+            except Exception as exc:
+                if _is_expected_meta_capability_error(exc):
+                    if hasattr(page_api, "_budget_writes"):
+                        page_api._budget_writes = 0
+                    try:
+                        recovered_id = fetch_existing_pbia()
+                        if recovered_id:
+                            return {"status": "pbia", "id": recovered_id}
+                    except RequestDeferred:
+                        raise
+                    except Exception as rec_exc:
+                        if not _is_expected_meta_capability_error(rec_exc):
+                            _raise_transient_lookup_error(rec_exc)
+                    return {"status": "unavailable", "id": None}
+                _raise_transient_lookup_error(exc)
 
-        return PartialResult(None)
+        return {"status": "unavailable", "id": None}
 
-    engine = getattr(getattr(api, "_request_budget", None), "engine", None)
     if _is_usable_engine(engine):
         from app.delivery import config
         from app.delivery.cache import cached_metadata
 
-        cache_key = "page_backed_ig:v1:" + config.GRAPH_VERSION + ":" + raw_page
-        return cached_metadata(
+        cache_key = "page_backed_ig:v2:" + config.GRAPH_VERSION + ":" + raw_page
+        outcome = cached_metadata(
             cache_key,
             getattr(service, "access_token", None),
             engine,
             load,
             force_refresh=False,
         )
-    direct = load()
-    from app.delivery.cache import PartialResult
+    else:
+        outcome = load()
 
-    return direct.payload if isinstance(direct, PartialResult) else direct
+    if isinstance(outcome, Mapping):
+        return outcome.get("id")
+    if isinstance(outcome, str) and outcome.isdigit():
+        return outcome
+    return None
+
+
+def create_ad_creative_with_instagram_identity(
+    service,
+    account,
+    params,
+    object_story_spec,
+    *,
+    creative_data,
+    page_id,
+    ad_account_id,
+    page_cls,
+):
+    explicit_ig = (
+        creative_data.get("instagramId")
+        or creative_data.get("instagram_user_id")
+        or creative_data.get("instagram_actor_id")
+    )
+    include_ig_placements = creative_data.get("include_instagram_placements", True)
+    auto_resolved_pbia = None
+    instagram_id = explicit_ig
+
+    if not instagram_id and page_id and include_ig_placements:
+        auto_resolved_pbia = resolve_page_backed_instagram_id(
+            service, page_id, ad_account_id, page_cls=page_cls
+        )
+        instagram_id = auto_resolved_pbia
+
+    if instagram_id:
+        object_story_spec["instagram_user_id"] = instagram_id
+    elif include_ig_placements:
+        params["use_page_actor_override"] = True
+
+    try:
+        return account.create_ad_creative(params=params)
+    except FacebookRequestError as exc:
+        if auto_resolved_pbia and _is_instagram_identity_rejection(exc):
+            parent_api = getattr(service, "api", None)
+            if parent_api is not None and hasattr(parent_api, "_budget_writes"):
+                writes = getattr(parent_api, "_budget_writes", 0)
+                if isinstance(writes, int) and writes > 0:
+                    parent_api._budget_writes = writes - 1
+            fallback_spec = {
+                k: v for k, v in object_story_spec.items() if k != "instagram_user_id"
+            }
+            fallback_params = {
+                **params,
+                "object_story_spec": fallback_spec,
+                "use_page_actor_override": True,
+            }
+            result = account.create_ad_creative(params=fallback_params)
+            engine = getattr(getattr(parent_api, "_request_budget", None), "engine", None)
+            raw_page = str(page_id or "").strip()
+            if raw_page.isdigit() and _is_usable_engine(engine):
+                from app.delivery import config
+                from app.delivery.cache import cached_metadata
+
+                cache_key = "page_backed_ig:v2:" + config.GRAPH_VERSION + ":" + raw_page
+                try:
+                    cached_metadata(
+                        cache_key,
+                        getattr(service, "access_token", None),
+                        engine,
+                        lambda: {"status": "unavailable", "id": None},
+                        force_refresh=True,
+                    )
+                except Exception:
+                    pass
+            return result
+        raise

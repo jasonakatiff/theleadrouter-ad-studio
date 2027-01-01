@@ -290,3 +290,39 @@ it('displays Page-Backed Instagram accounts and keeps IG usable when re-selectin
     fireEvent.click(screen.getByRole('option', { name: 'Fire Pit Safety' }));
     expect(igInput).toBeEnabled();
 });
+
+it('only bypasses cache once when Refresh Instagram is clicked', async () => {
+    mocks.getPages.mockResolvedValue([
+        { id: '111', name: 'Page One' },
+        { id: '222', name: 'Page Two' },
+    ]);
+    mocks.getInstagramAccounts.mockResolvedValue([]);
+
+    renderStep({ creativeData: { pageId: '111', instagramId: null } });
+
+    await waitFor(() =>
+        expect(mocks.getInstagramAccounts).toHaveBeenCalledWith('act_123', {
+            pageId: '111',
+            refresh: false,
+        }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Refresh Instagram/i }));
+    await waitFor(() =>
+        expect(mocks.getInstagramAccounts).toHaveBeenCalledWith('act_123', {
+            pageId: '111',
+            refresh: true,
+        }),
+    );
+
+    const pageInput = screen.getByLabelText('Facebook Page');
+    fireEvent.focus(pageInput);
+    fireEvent.click(screen.getByRole('option', { name: 'Page Two' }));
+
+    await waitFor(() =>
+        expect(mocks.getInstagramAccounts).toHaveBeenLastCalledWith('act_123', {
+            pageId: '222',
+            refresh: false,
+        }),
+    );
+});

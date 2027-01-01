@@ -5,7 +5,9 @@ from email.utils import parsedate_to_datetime
 
 from facebook_business.exceptions import FacebookRequestError
 
-META_RATE_LIMIT_CODES = frozenset({4, 17, 32, 613, 80000, 80003, 80004, 80014})
+META_RATE_LIMIT_CODES = frozenset(
+    {4, 17, 32, 341, 613, 80000, 80001, 80002, 80003, 80004, 80014}
+)
 
 
 class PostingError(Exception):
@@ -71,6 +73,15 @@ def classify_write_error(error, stage):
         provider_code=code,
         provider_subcode=subcode if isinstance(subcode, int) else None,
     )
+    if status == 429 or code in META_RATE_LIMIT_CODES:
+        return PostingError(
+            "META_RATE_LIMIT",
+            "Meta rejected this attempt because of a rate limit.",
+            automatic=True,
+            retry_allowed=True,
+            retry_after=retry_after_seconds(error.http_headers()),
+            **details
+        )
     if code in {102, 190} or status == 401:
         return PostingError(
             "META_CONNECTION",
@@ -89,15 +100,6 @@ def classify_write_error(error, stage):
         return PostingError(
             "META_INPUT",
             "Meta rejected the ad settings. Correct the creative, destination or ad set in a new draft.",
-            **details
-        )
-    if status == 429 or code in META_RATE_LIMIT_CODES:
-        return PostingError(
-            "META_RATE_LIMIT",
-            "Meta rejected this attempt because of a rate limit.",
-            automatic=True,
-            retry_allowed=True,
-            retry_after=retry_after_seconds(error.http_headers()),
             **details
         )
     return PostingError(

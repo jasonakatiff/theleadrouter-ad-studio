@@ -706,6 +706,18 @@ export function applyPreset(state, preset) {
     };
 }
 
+export const CTA_OPTIONS = [
+    'LEARN_MORE',
+    'SHOP_NOW',
+    'SIGN_UP',
+    'CONTACT_US',
+    'DOWNLOAD',
+    'BOOK_NOW',
+    'BUY_TICKETS',
+    'GET_QUOTE',
+    'DONATE_NOW',
+];
+
 export function formatInstagramAccountOption(account) {
     const handle = account.username
         ? account.username.startsWith('@')
