@@ -7,7 +7,8 @@ from collections.abc import Mapping
 
 from facebook_business.exceptions import FacebookRequestError
 
-EXPECTED_CAPABILITY_ERROR_CODES = frozenset({10, 100, 190, 200, 294})
+EXPECTED_CAPABILITY_ERROR_CODES = frozenset({3, 10, 100, 190})
+RATE_LIMIT_ERROR_CODES = frozenset({4, 17, 32, 613, 80000, 80003, 80004, 80014})
 
 
 def _is_usable_engine(engine):
@@ -31,10 +32,32 @@ def _is_expected_meta_capability_error(exc):
         and isinstance(body.get("error"), Mapping)
         and body["error"].get("is_transient")
     )
-    return (
-        not is_transient
-        and status in {400, 403}
-        and code in EXPECTED_CAPABILITY_ERROR_CODES
+    if is_transient or code in RATE_LIMIT_ERROR_CODES:
+        return False
+    if status in {401, 403}:
+        return True
+    if status == 400:
+        return code in EXPECTED_CAPABILITY_ERROR_CODES or (
+            isinstance(code, int) and 200 <= code <= 299
+        )
+    return False
+
+
+def _is_instagram_identity_rejection(exc):
+    if exc.http_status() != 400 or exc.api_error_code() != 100:
+        return False
+    body = exc.body() if callable(getattr(exc, "body", None)) else None
+    err = body.get("error") if isinstance(body, Mapping) else None
+    parts = [
+        str(exc.api_error_message() or ""),
+        str(err.get("message") or "") if isinstance(err, Mapping) else "",
+        str(err.get("error_user_msg") or "") if isinstance(err, Mapping) else "",
+        str(err.get("error_user_title") or "") if isinstance(err, Mapping) else "",
+    ]
+    haystack = " ".join(parts).casefold()
+    return any(
+        needle in haystack
+        for needle in ("instagram", "actor", "identity", "page_backed", "pbia")
     )
 
 
@@ -76,14 +99,6 @@ def _build_page_api(service, page_token, normalized_account_id):
     )
     page_api._budget_account_id = normalized_account_id
     return page_api
-
-
-def _sync_budget_writes(parent_api, child_api):
-    if parent_api is not None and hasattr(parent_api, "_budget_writes"):
-        writes = getattr(child_api, "_budget_writes", 0)
-        if isinstance(writes, int) and writes > 0:
-            parent_api._budget_writes += writes
-            child_api._budget_writes = 0
 
 
 def fetch_page_instagram_candidates(
@@ -608,12 +623,11 @@ def resolve_page_backed_instagram_id(
                             return {"status": "pbia", "id": recovered_id}
                     except RequestDeferred:
                         raise
-                    except Exception:
-                        pass
+                    except Exception as rec_exc:
+                        if not _is_expected_meta_capability_error(rec_exc):
+                            _raise_transient_lookup_error(rec_exc)
                     return {"status": "unavailable", "id": None}
                 _raise_transient_lookup_error(exc)
-            finally:
-                _sync_budget_writes(api, page_api)
 
         return {"status": "unavailable", "id": None}
 
@@ -673,11 +687,12 @@ def create_ad_creative_with_instagram_identity(
     try:
         return account.create_ad_creative(params=params)
     except FacebookRequestError as exc:
-        if (
-            auto_resolved_pbia
-            and exc.http_status() == 400
-            and exc.api_error_code() == 100
-        ):
+        if auto_resolved_pbia and _is_instagram_identity_rejection(exc):
+            parent_api = getattr(service, "api", None)
+            if parent_api is not None and hasattr(parent_api, "_budget_writes"):
+                writes = getattr(parent_api, "_budget_writes", 0)
+                if isinstance(writes, int) and writes > 0:
+                    parent_api._budget_writes = writes - 1
             fallback_spec = {
                 k: v for k, v in object_story_spec.items() if k != "instagram_user_id"
             }
@@ -686,5 +701,23 @@ def create_ad_creative_with_instagram_identity(
                 "object_story_spec": fallback_spec,
                 "use_page_actor_override": True,
             }
-            return account.create_ad_creative(params=fallback_params)
+            result = account.create_ad_creative(params=fallback_params)
+            engine = getattr(getattr(parent_api, "_request_budget", None), "engine", None)
+            raw_page = str(page_id or "").strip()
+            if raw_page.isdigit() and _is_usable_engine(engine):
+                from app.delivery import config
+                from app.delivery.cache import cached_metadata
+
+                cache_key = "page_backed_ig:v2:" + config.GRAPH_VERSION + ":" + raw_page
+                try:
+                    cached_metadata(
+                        cache_key,
+                        getattr(service, "access_token", None),
+                        engine,
+                        lambda: {"status": "unavailable", "id": None},
+                        force_refresh=True,
+                    )
+                except Exception:
+                    pass
+            return result
         raise

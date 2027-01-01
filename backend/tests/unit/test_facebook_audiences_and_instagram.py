@@ -906,7 +906,8 @@ def test_create_creative_recovers_pbia_on_concurrent_create_and_skips_fb_only(mo
 
     params = fake_account.create_ad_creative.call_args.kwargs["params"]
     assert params["object_story_spec"]["instagram_user_id"] == "17841488888888888"
-    assert service.api._budget_writes == 1
+    # PBIA creation must not poison the creative API write counter and strand jobs on deferral.
+    assert service.api._budget_writes == 0
 
     # Facebook-only placement skips PBIA lookup/creation altogether.
     calls["get_pbia"] = 0
@@ -927,3 +928,147 @@ def test_create_creative_recovers_pbia_on_concurrent_create_and_skips_fb_only(mo
     fb_params = fake_account.create_ad_creative.call_args.kwargs["params"]
     assert "instagram_user_id" not in fb_params["object_story_spec"]
     assert "use_page_actor_override" not in fb_params
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(400, 3), (403, 283), (403, 200), (401, 190)],
+)
+def test_create_creative_falls_back_on_meta_capability_and_403_codes(
+    monkeypatch, status, code
+):
+    service = _make_service()
+    fake_account = Mock()
+    fake_account.create_ad_creative.return_value = {"id": "creative_perm"}
+    service._get_account = Mock(return_value=fake_account)
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            pass
+
+        def api_get(self, fields):
+            raise _meta_error(status=status, code=code, message="Capability/permission error")
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+
+    service.create_creative(
+        {
+            "name": "Perm Fallback Ad",
+            "page_id": "529080253625111",
+            "image_hash": "hash123",
+            "primary_text": "Body",
+            "headline": "Headline",
+            "website_url": "https://example.com",
+        },
+        "act_123",
+    )
+
+    params = fake_account.create_ad_creative.call_args.kwargs["params"]
+    assert "instagram_user_id" not in params["object_story_spec"]
+    assert params["use_page_actor_override"] is True
+
+
+def test_create_creative_does_not_retry_unrelated_code_100_and_resets_write_count_on_ig_retry(
+    monkeypatch,
+):
+    service = _make_service()
+    service.api._budget_writes = 1
+    fake_account = Mock()
+    fake_account.create_ad_creative.side_effect = _meta_error(
+        status=400, code=100, message="Invalid website_url parameter"
+    )
+    service._get_account = Mock(return_value=fake_account)
+    page_api_sentinel = SimpleNamespace(_budget_account_id=None, _budget_writes=0)
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            self.api = api
+
+        def api_get(self, fields):
+            return {"access_token": "ptok"} if self.api is service.api else {}
+
+        def get_page_backed_instagram_accounts(self, fields, params):
+            return [{"id": "17841472317881648"}]
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+    monkeypatch.setattr("app.delivery.budget.create_api", lambda **kwargs: page_api_sentinel)
+
+    with pytest.raises(FacebookRequestError):
+        service.create_creative(
+            {
+                "name": "Bad URL Ad",
+                "page_id": "529080253625111",
+                "image_hash": "hash123",
+                "primary_text": "Body",
+                "headline": "Headline",
+                "website_url": "https://example.com",
+            },
+            "act_123",
+        )
+    assert fake_account.create_ad_creative.call_count == 1
+
+    # On an IG-specific rejection followed by a deferral, write counter was rolled back.
+    deferred = RequestDeferred(datetime.now(timezone.utc) + timedelta(seconds=30))
+    fake_account.create_ad_creative.reset_mock()
+    fake_account.create_ad_creative.side_effect = [
+        _meta_error(status=400, code=100, message="Invalid instagram_user_id"),
+        deferred,
+    ]
+    service.api._budget_writes = 1
+    with pytest.raises(RequestDeferred):
+        service.create_creative(
+            {
+                "name": "Deferred Fallback Ad",
+                "page_id": "529080253625111",
+                "image_hash": "hash123",
+                "primary_text": "Body",
+                "headline": "Headline",
+                "website_url": "https://example.com",
+            },
+            "act_123",
+        )
+    assert service.api._budget_writes == 0
+
+
+def test_create_creative_raises_retryable_error_when_concurrent_recovery_times_out(
+    monkeypatch,
+):
+    service = _make_service()
+    fake_account = Mock()
+    service._get_account = Mock(return_value=fake_account)
+    page_api_sentinel = SimpleNamespace(_budget_account_id=None, _budget_writes=0)
+    calls = {"get_pbia": 0}
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            self.api = api
+
+        def api_get(self, fields):
+            return {"access_token": "ptok"} if self.api is service.api else {}
+
+        def get_page_backed_instagram_accounts(self, fields, params):
+            calls["get_pbia"] += 1
+            if calls["get_pbia"] == 1:
+                return []
+            raise TimeoutError("Recovery lookup timed out")
+
+        def create_page_backed_instagram_account(self):
+            raise _meta_error(status=400, code=100, message="Already created concurrently")
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+    monkeypatch.setattr("app.delivery.budget.create_api", lambda **kwargs: page_api_sentinel)
+
+    with pytest.raises(PostingError) as exc_info:
+        service.create_creative(
+            {
+                "name": "Recovery Timeout Ad",
+                "page_id": "529080253625111",
+                "image_hash": "hash123",
+                "primary_text": "Body",
+                "headline": "Headline",
+                "website_url": "https://example.com",
+            },
+            "act_123",
+        )
+    assert exc_info.value.safe_to_retry is True
+    fake_account.create_ad_creative.assert_not_called()

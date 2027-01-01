@@ -6,4 +6,4 @@
 - Avoid caching incomplete Instagram discovery lists on transient errors, raise retryable `PostingError` on transient PBIA lookup failures during creative creation, skip PBIA resolution when the Page already has a real linked Instagram account or when the ad set excludes Instagram placements, retry with `use_page_actor_override` if Meta rejects an auto-resolved PBIA ID, recover from concurrent PBIA creation races, cross-invalidate discovery/PBIA caches, and keep `Refresh Instagram` one-shot instead of sticky.
 
 Issue: #101
-Tests: 330 passing, 0 failing
+Tests: 336 passing, 0 failing
