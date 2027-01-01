@@ -705,3 +705,20 @@ export function applyPreset(state, preset) {
         publishProgress: null,
     };
 }
+
+export function formatInstagramAccountOption(account) {
+    const handle = account.username
+        ? account.username.startsWith('@')
+            ? account.username
+            : `@${account.username}`
+        : account.name || account.id;
+    const suffix = account.is_page_backed
+        ? 'Use Facebook Page'
+        : account.is_page_account
+          ? 'Page Instagram'
+          : '';
+    return {
+        id: account.id,
+        name: suffix ? `${handle} (${suffix})` : handle,
+    };
+}

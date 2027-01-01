@@ -323,3 +323,213 @@ def test_preflight_passes_page_id_to_get_instagram_accounts(monkeypatch):
     result = campaign_settings.preflight(payload, db=Mock(), user=Mock())
     assert result["ads"][0]["name"] == "Ad 1"
     service.get_instagram_accounts.assert_called_once_with("act_123", page_id="111")
+
+
+def test_get_instagram_accounts_discovers_page_backed_instagram_without_user_token_400(
+    monkeypatch,
+):
+    service = _make_service()
+    page_api_sentinel = SimpleNamespace(_budget_account_id=None)
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            self.fbid = fbid
+            self.api = api
+
+        def api_get(self, fields):
+            if self.api is service.api and "access_token" in fields:
+                return {
+                    "id": "529080253625111",
+                    "name": "Fire Pit Safety",
+                    "access_token": "page-token-123",
+                }
+            return {"id": "529080253625111", "name": "Fire Pit Safety"}
+
+        def get_instagram_accounts(self, fields, params):
+            assert self.api is page_api_sentinel, "Must only call with Page Access Token"
+            return []
+
+        def get_page_backed_instagram_accounts(self, fields, params):
+            assert self.api is page_api_sentinel, "Must only call with Page Access Token"
+            return [{"id": "17841472317881648"}]
+
+    class FakeAccount:
+        def __init__(self, fbid, api=None):
+            pass
+
+        def get_connected_instagram_accounts(self, fields, params):
+            return []
+
+        def get_instagram_accounts(self, fields, params):
+            raise RuntimeError("(#100) Unsupported get request")
+
+    def fake_create_api(**kwargs):
+        assert kwargs["access_token"] == "page-token-123"
+        return page_api_sentinel
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+    monkeypatch.setattr(fs_module, "AdAccount", FakeAccount)
+    monkeypatch.setattr("app.delivery.budget.create_api", fake_create_api)
+
+    accounts = service.get_instagram_accounts("act_123", page_id="529080253625111")
+    assert accounts == [
+        {
+            "id": "17841472317881648",
+            "username": "",
+            "name": "Fire Pit Safety",
+            "is_page_account": True,
+            "is_page_backed": True,
+        }
+    ]
+
+
+def test_get_instagram_accounts_caches_v3_even_when_legacy_account_edge_fails(monkeypatch):
+    fake_engine = object()
+    service = _make_service(engine=fake_engine)
+    recorded = {}
+
+    class FakeAccount:
+        def __init__(self, fbid, api=None):
+            pass
+
+        def get_connected_instagram_accounts(self, fields, params):
+            return []
+
+        def get_instagram_accounts(self, fields, params):
+            raise RuntimeError("(#100) Unsupported get request")
+
+    def fake_cached_metadata(key, access_token, engine, load, force_refresh=False):
+        recorded["key"] = key
+        loaded = load()
+        recorded["loaded"] = loaded
+        return loaded
+
+    monkeypatch.setattr(fs_module, "AdAccount", FakeAccount)
+    monkeypatch.setattr("app.delivery.cache.cached_metadata", fake_cached_metadata)
+
+    result = service.get_instagram_accounts("act_123")
+    assert result == []
+    assert recorded["key"].startswith("instagram_accounts:v3:")
+    assert isinstance(recorded["loaded"], list)
+
+
+def test_create_creative_resolves_page_backed_instagram_account_by_default(monkeypatch):
+    service = _make_service()
+    fake_account = Mock()
+    fake_account.create_ad_creative.return_value = {"id": "creative_1"}
+    service._get_account = Mock(return_value=fake_account)
+    page_api_sentinel = SimpleNamespace(_budget_account_id=None)
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            self.fbid = fbid
+            self.api = api
+
+        def api_get(self, fields):
+            assert fields == ["access_token"]
+            return {"access_token": "page-token-pbia"}
+
+        def get_page_backed_instagram_accounts(self, fields, params):
+            assert self.api is page_api_sentinel
+            return [{"id": "17841472317881648"}]
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+    monkeypatch.setattr(
+        "app.delivery.budget.create_api", lambda **kwargs: page_api_sentinel
+    )
+
+    service.create_creative(
+        {
+            "name": "Fire Pit Ad",
+            "page_id": "529080253625111",
+            "image_hash": "hash123",
+            "primary_text": "Body",
+            "headline": "Headline",
+            "website_url": "https://example.com",
+        },
+        "act_123",
+    )
+
+    params = fake_account.create_ad_creative.call_args.kwargs["params"]
+    assert params["object_story_spec"]["instagram_user_id"] == "17841472317881648"
+    assert "use_page_actor_override" not in params
+
+
+def test_create_creative_creates_page_backed_instagram_account_when_missing(monkeypatch):
+    service = _make_service()
+    fake_account = Mock()
+    fake_account.create_ad_creative.return_value = {"id": "creative_2"}
+    service._get_account = Mock(return_value=fake_account)
+    page_api_sentinel = SimpleNamespace(_budget_account_id=None)
+    created_called = {"count": 0}
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            self.fbid = fbid
+            self.api = api
+
+        def api_get(self, fields):
+            return {"access_token": "page-token-new"}
+
+        def get_page_backed_instagram_accounts(self, fields, params):
+            return []
+
+        def create_page_backed_instagram_account(self):
+            created_called["count"] += 1
+            return {"id": "17841499999999999"}
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+    monkeypatch.setattr(
+        "app.delivery.budget.create_api", lambda **kwargs: page_api_sentinel
+    )
+
+    service.create_creative(
+        {
+            "name": "New Page Ad",
+            "page_id": "529080253625111",
+            "image_hash": "hash123",
+            "primary_text": "Body",
+            "headline": "Headline",
+            "website_url": "https://example.com",
+        },
+        "act_123",
+    )
+
+    assert created_called["count"] == 1
+    params = fake_account.create_ad_creative.call_args.kwargs["params"]
+    assert params["object_story_spec"]["instagram_user_id"] == "17841499999999999"
+    assert "use_page_actor_override" not in params
+
+
+def test_create_creative_falls_back_to_page_actor_override_when_pbia_unavailable(
+    monkeypatch,
+):
+    service = _make_service()
+    fake_account = Mock()
+    fake_account.create_ad_creative.return_value = {"id": "creative_3"}
+    service._get_account = Mock(return_value=fake_account)
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            pass
+
+        def api_get(self, fields):
+            raise RuntimeError("(#10) Missing page token permission")
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+
+    service.create_creative(
+        {
+            "name": "Fallback Ad",
+            "page_id": "529080253625111",
+            "image_hash": "hash123",
+            "primary_text": "Body",
+            "headline": "Headline",
+            "website_url": "https://example.com",
+        },
+        "act_123",
+    )
+
+    params = fake_account.create_ad_creative.call_args.kwargs["params"]
+    assert "instagram_user_id" not in params["object_story_spec"]
+    assert params["use_page_actor_override"] is True

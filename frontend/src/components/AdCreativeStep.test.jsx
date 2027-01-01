@@ -252,3 +252,41 @@ it('loads the selected Facebook Page Instagram account and refreshes when Page c
     );
     await waitFor(() => expect(igInput).toHaveValue('Use Facebook Page (default)'));
 });
+
+it('displays Page-Backed Instagram accounts and keeps IG usable when re-selecting the same Page', async () => {
+    mocks.getPages.mockResolvedValue([{ id: '529080253625111', name: 'Fire Pit Safety' }]);
+    mocks.getInstagramAccounts.mockResolvedValue([
+        {
+            id: '17841472317881648',
+            username: '',
+            name: 'Fire Pit Safety',
+            is_page_account: true,
+            is_page_backed: true,
+        },
+    ]);
+
+    renderStep({ creativeData: { pageId: '529080253625111', instagramId: null } });
+
+    const igInput = screen.getByLabelText('Instagram account');
+    await waitFor(() => expect(igInput).toBeEnabled());
+    expect(igInput).toHaveValue('Use Facebook Page (default)');
+
+    fireEvent.focus(igInput);
+    const igListbox = screen.getByRole('listbox', { name: 'Instagram account' });
+    const options = within(igListbox)
+        .getAllByRole('option')
+        .map((el) => el.textContent);
+    expect(options).toEqual([
+        'Use Facebook Page (default)',
+        'Fire Pit Safety (Use Facebook Page)',
+    ]);
+
+    fireEvent.click(screen.getByRole('option', { name: 'Fire Pit Safety (Use Facebook Page)' }));
+    expect(igInput).toHaveValue('Fire Pit Safety (Use Facebook Page)');
+
+    // Re-selecting the same Facebook Page must not leave the Instagram selector stuck loading.
+    const pageInput = screen.getByLabelText('Facebook Page');
+    fireEvent.focus(pageInput);
+    fireEvent.click(screen.getByRole('option', { name: 'Fire Pit Safety' }));
+    expect(igInput).toBeEnabled();
+});

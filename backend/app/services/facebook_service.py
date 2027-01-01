@@ -317,225 +317,18 @@ class FacebookService:
         from app.delivery.cache import PartialResult
         return direct.payload if isinstance(direct, PartialResult) else direct
 
-    def _fetch_page_instagram_candidates(self, target_page_id):
-        from app.delivery.budget import RequestDeferred
-
-        page_obj = Page(target_page_id, api=self.api)
-        candidates = []
-        any_succeeded = False
-        first_error = None
-
-        for field_name in (
-            'connected_instagram_account',
-            'instagram_business_account',
-        ):
-            data = None
-            last_exc = None
-            for field_spec in (
-                f'{field_name}{{id,username,name}}',
-                f'{field_name}{{id,username}}',
-                field_name,
-            ):
-                try:
-                    data = dict(page_obj.api_get(fields=[field_spec]))
-                    any_succeeded = True
-                    last_exc = None
-                    break
-                except RequestDeferred:
-                    raise
-                except Exception as exc:
-                    last_exc = exc
-            if last_exc is not None and first_error is None:
-                first_error = last_exc
-            linked = data.get(field_name) if isinstance(data, dict) else None
-            if isinstance(linked, dict):
-                candidates.append(linked)
-
-        try:
-            page_igs = self._collect_cursor(
-                page_obj.get_instagram_accounts(
-                    fields=['id', 'username'],
-                    params={'limit': 200, 'summary': False},
-                ),
-                allow_partial=True,
-            )
-            any_succeeded = True
-            candidates.extend(page_igs)
-        except RequestDeferred:
-            raise
-        except Exception as exc:
-            if first_error is None:
-                first_error = exc
-
-        return candidates, any_succeeded, first_error
-
     def get_instagram_accounts(self, ad_account_id, page_id=None, force_refresh=False):
-        if not self.api:
-            self.initialize()
-        normalized_account_id = validate_meta_account_id(ad_account_id)
-        normalized_page_id = (
-            validate_meta_object_id(page_id, "Facebook page ID") if page_id else None
+        from app.services.meta_instagram import discover_instagram_accounts
+
+        return discover_instagram_accounts(
+            self,
+            ad_account_id,
+            page_id=page_id,
+            force_refresh=force_refresh,
+            page_cls=Page,
+            validate_account_id=validate_meta_account_id,
+            validate_object_id=validate_meta_object_id,
         )
-
-        def load():
-            from app.delivery.budget import RequestDeferred, create_api
-
-            account = self._get_account(normalized_account_id)
-            merged = {}
-            any_succeeded = False
-            primary_error = None
-            partial_state = {"partial": False}
-
-            def add_accounts(raw_items, *, from_page=False):
-                added = False
-                for raw in raw_items:
-                    if not raw:
-                        continue
-                    item = dict(raw) if not isinstance(raw, dict) else raw
-                    ig_id = str(item.get('id') or '').strip()
-                    if not ig_id:
-                        continue
-                    added = True
-                    username = str(item.get('username') or '').strip().lstrip('@')
-                    name = str(item.get('name') or '').strip()
-                    existing = merged.get(ig_id)
-                    if existing is None:
-                        merged[ig_id] = {
-                            'id': ig_id,
-                            'username': username,
-                            'name': name or username or ig_id,
-                            'is_page_account': from_page,
-                        }
-                    else:
-                        if from_page:
-                            existing['is_page_account'] = True
-                        if not existing['username'] and username:
-                            existing['username'] = username
-                        if (
-                            not existing['name'] or existing['name'] == ig_id
-                        ) and (name or username):
-                            existing['name'] = name or username
-                return added
-
-            if normalized_page_id:
-                page_candidates, page_ok, page_err = self._fetch_page_instagram_candidates(
-                    normalized_page_id
-                )
-                if page_ok:
-                    any_succeeded = True
-                if page_err is not None and primary_error is None:
-                    primary_error = page_err
-                found_page_ig = add_accounts(page_candidates, from_page=True)
-                if not found_page_ig:
-                    page_token = None
-                    try:
-                        token_data = dict(
-                            Page(normalized_page_id, api=self.api).api_get(
-                                fields=['access_token']
-                            )
-                        )
-                        raw_token = token_data.get('access_token')
-                        if isinstance(raw_token, str) and raw_token.strip():
-                            page_token = raw_token.strip()
-                    except RequestDeferred:
-                        raise
-                    except Exception:
-                        page_token = None
-                    if page_token:
-                        budget = getattr(self.api, '_request_budget', None)
-                        page_api = create_api(
-                            access_token=page_token,
-                            app_id=self.app_id,
-                            app_secret=self.app_secret,
-                            budget=budget,
-                        )
-                        page_api._budget_account_id = normalized_account_id
-                        page_service = FacebookService.__new__(FacebookService)
-                        page_service.api = page_api
-                        (
-                            token_candidates,
-                            token_ok,
-                            token_err,
-                        ) = page_service._fetch_page_instagram_candidates(
-                            normalized_page_id
-                        )
-                        if token_ok:
-                            any_succeeded = True
-                        if token_err is not None and primary_error is None:
-                            primary_error = token_err
-                        add_accounts(token_candidates, from_page=True)
-
-            partial_state = {"partial": False}
-            for loader in (
-                lambda: account.get_instagram_accounts(
-                    fields=['id', 'username'],
-                    params={'limit': 200, 'summary': False},
-                ),
-                lambda: account.get_connected_instagram_accounts(
-                    fields=['id', 'username'],
-                    params={'limit': 200, 'summary': False},
-                ),
-            ):
-                try:
-                    add_accounts(
-                        self._collect_cursor(
-                            loader(),
-                            allow_partial=True,
-                            partial_flag=partial_state,
-                        ),
-                        from_page=False,
-                    )
-                    any_succeeded = True
-                except RequestDeferred:
-                    raise
-                except Exception as exc:
-                    if primary_error is None:
-                        primary_error = exc
-
-            if not any_succeeded and primary_error is not None:
-                raise primary_error
-
-            result = sorted(
-                merged.values(),
-                key=lambda item: (
-                    not item.get('is_page_account', False),
-                    (
-                        item.get('username')
-                        or item.get('name')
-                        or item.get('id')
-                        or ''
-                    ).casefold(),
-                ),
-            )
-            if partial_state["partial"] or primary_error is not None:
-                from app.delivery.cache import PartialResult
-
-                return PartialResult(result)
-            return result
-
-        engine = getattr(getattr(self.api, '_request_budget', None), 'engine', None)
-        if engine is not None:
-            from app.delivery.cache import cached_metadata
-            from app.delivery import config
-
-            cache_key = (
-                'instagram_accounts:v2:'
-                + config.GRAPH_VERSION
-                + ':'
-                + normalized_account_id
-                + ':'
-                + (normalized_page_id or 'all')
-            )
-            return cached_metadata(
-                cache_key,
-                self.access_token,
-                engine,
-                load,
-                force_refresh=force_refresh,
-            )
-        direct = load()
-        from app.delivery.cache import PartialResult
-        return direct.payload if isinstance(direct, PartialResult) else direct
 
     def _get_account(self, ad_account_id=None):
         """Helper to get AdAccount object."""
@@ -1047,6 +840,12 @@ class FacebookService:
             }
 
         instagram_id = creative_data.get('instagramId') or creative_data.get('instagram_user_id') or creative_data.get('instagram_actor_id')
+        if not instagram_id and page_id:
+            from app.services.meta_instagram import resolve_page_backed_instagram_id
+
+            instagram_id = resolve_page_backed_instagram_id(
+                self, page_id, ad_account_id, page_cls=Page
+            )
         if instagram_id:
             object_story_spec['instagram_user_id'] = instagram_id
 
@@ -1056,8 +855,7 @@ class FacebookService:
             AdCreative.Field.object_story_spec: object_story_spec,
         }
         if not instagram_id:
-            # Mirrors Ads Manager's "Use Facebook Page": Instagram placements run
-            # under the Page identity without requiring a linked Instagram account.
+            # Fallback when the Page has no accessible page-backed Instagram account.
             params['use_page_actor_override'] = True
 
         return account.create_ad_creative(params=params)
