@@ -22,6 +22,7 @@ import {
     createAdGroup,
     defaultTrackingParameters,
     formatDefaultGroupName,
+    formatInstagramAccountOption,
     isMultiGroupMode,
     moveCreativeBetweenGroups,
     resolveAdGroups,
@@ -220,17 +221,9 @@ export default function AdCreativeStep({ onNext, onBack }) {
         })
             .then((result) => {
                 if (!active) return;
-                const mapped = (Array.isArray(result) ? result : []).map((account) => {
-                    const handle = account.username
-                        ? account.username.startsWith('@')
-                            ? account.username
-                            : `@${account.username}`
-                        : account.name || account.id;
-                    return {
-                        id: account.id,
-                        name: account.is_page_account ? `${handle} (Page Instagram)` : handle,
-                    };
-                });
+                const mapped = (Array.isArray(result) ? result : []).map(
+                    formatInstagramAccountOption,
+                );
                 setInstagram(mapped);
                 setIgError('');
                 const validIds = new Set(mapped.map((item) => item.id));
@@ -574,8 +567,10 @@ export default function AdCreativeStep({ onNext, onBack }) {
                             value={creativeData.pageId}
                             options={pages}
                             onChange={(id) => {
-                                setIgLoading(true);
-                                setIgError('');
+                                if (id !== creativeData.pageId) {
+                                    setIgLoading(true);
+                                    setIgError('');
+                                }
                                 update('pageId', id);
                             }}
                             loading={loading}
