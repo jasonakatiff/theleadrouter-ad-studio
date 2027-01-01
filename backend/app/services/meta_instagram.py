@@ -7,8 +7,9 @@ from collections.abc import Mapping
 
 from facebook_business.exceptions import FacebookRequestError
 
+from app.delivery.errors import META_RATE_LIMIT_CODES
+
 EXPECTED_CAPABILITY_ERROR_CODES = frozenset({3, 10, 100, 190})
-RATE_LIMIT_ERROR_CODES = frozenset({4, 17, 32, 613, 80000, 80003, 80004, 80014})
 
 
 def _is_usable_engine(engine):
@@ -32,7 +33,7 @@ def _is_expected_meta_capability_error(exc):
         and isinstance(body.get("error"), Mapping)
         and body["error"].get("is_transient")
     )
-    if is_transient or code in RATE_LIMIT_ERROR_CODES:
+    if is_transient or code in META_RATE_LIMIT_CODES:
         return False
     if status in {401, 403}:
         return True

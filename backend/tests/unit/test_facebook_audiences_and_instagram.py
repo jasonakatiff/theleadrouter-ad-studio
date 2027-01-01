@@ -1094,3 +1094,37 @@ def test_create_creative_raises_retryable_error_when_concurrent_recovery_times_o
         )
     assert exc_info.value.safe_to_retry is True
     fake_account.create_ad_creative.assert_not_called()
+
+
+@pytest.mark.parametrize("code", [341, 80001, 80002])
+def test_create_creative_treats_page_token_rate_limits_as_retryable_even_on_403(
+    monkeypatch, code
+):
+    service = _make_service()
+    fake_account = Mock()
+    service._get_account = Mock(return_value=fake_account)
+
+    class FakePage:
+        def __init__(self, fbid, api=None):
+            pass
+
+        def api_get(self, fields):
+            raise _meta_error(status=403, code=code, message="Page request limit reached")
+
+    monkeypatch.setattr(fs_module, "Page", FakePage)
+
+    with pytest.raises(PostingError) as exc_info:
+        service.create_creative(
+            {
+                "name": "Page Throttled Ad",
+                "page_id": "529080253625111",
+                "image_hash": "hash123",
+                "primary_text": "Body",
+                "headline": "Headline",
+                "website_url": "https://example.com",
+            },
+            "act_123",
+        )
+    assert exc_info.value.safe_to_retry is True
+    assert exc_info.value.automatic is True
+    fake_account.create_ad_creative.assert_not_called()
