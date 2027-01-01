@@ -1,6 +1,6 @@
 import { CreativePicker } from './CreativePicker';
 import { AdGroupCopyFields } from './AdGroupCopyFields';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
     ChevronDown,
     ChevronRight,
@@ -18,6 +18,7 @@ import { useToast } from '../context/ToastContext';
 import { getPages, getInstagramAccounts, facebookRequest } from '../lib/facebookApi';
 import { suggestCreativeGroups } from '../lib/creatives';
 import {
+    CTA_OPTIONS,
     cloneAdGroupWithoutMedia,
     createAdGroup,
     defaultTrackingParameters,
@@ -33,17 +34,6 @@ import { SearchableSelect } from './SearchableSelect';
 import { ValidationErrors } from './ValidationErrors';
 import { TrackingParameters } from './TrackingParameters';
 
-const CTA_OPTIONS = [
-    'LEARN_MORE',
-    'SHOP_NOW',
-    'SIGN_UP',
-    'CONTACT_US',
-    'DOWNLOAD',
-    'BOOK_NOW',
-    'BUY_TICKETS',
-    'GET_QUOTE',
-    'DONATE_NOW',
-];
 const inputClass =
     'w-full px-4 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-amber-500';
 
@@ -97,6 +87,13 @@ export default function AdCreativeStep({ onNext, onBack }) {
     const [expandedGroupId, setExpandedGroupId] = useState(null);
     const [retry, setRetry] = useState(0);
     const [igRetry, setIgRetry] = useState(0);
+    const igForceRefreshRef = useRef(false);
+    const refreshInstagram = () => {
+        setIgLoading(true);
+        setIgError('');
+        igForceRefreshRef.current = true;
+        setIgRetry((value) => value + 1);
+    };
 
     const groupMode = adsetData.isExisting ? 'single' : creativeData.groupMode || 'single';
     const isABO = campaignData.budgetType === 'ABO';
@@ -215,9 +212,11 @@ export default function AdCreativeStep({ onNext, onBack }) {
     useEffect(() => {
         if (loading) return;
         let active = true;
+        const forceRefresh = igForceRefreshRef.current;
+        igForceRefreshRef.current = false;
         getInstagramAccounts(selectedAdAccount.id, {
             pageId: creativeData.pageId || '',
-            refresh: igRetry > 0,
+            refresh: forceRefresh,
         })
             .then((result) => {
                 if (!active) return;
@@ -549,9 +548,8 @@ export default function AdCreativeStep({ onNext, onBack }) {
                         onClick={() => {
                             setLoading(true);
                             setLookupErrors([]);
-                            setIgError('');
                             setRetry((value) => value + 1);
-                            setIgRetry((value) => value + 1);
+                            refreshInstagram();
                         }}
                         className="underline"
                     >
@@ -615,11 +613,7 @@ export default function AdCreativeStep({ onNext, onBack }) {
                         {!loading && !igLoading && (
                             <button
                                 type="button"
-                                onClick={() => {
-                                    setIgLoading(true);
-                                    setIgError('');
-                                    setIgRetry((value) => value + 1);
-                                }}
+                                onClick={refreshInstagram}
                                 className="mt-1 text-xs text-muted hover:text-primary underline"
                             >
                                 Refresh Instagram ({instagram.length})

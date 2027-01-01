@@ -839,26 +839,25 @@ class FacebookService:
                 }
             }
 
-        instagram_id = creative_data.get('instagramId') or creative_data.get('instagram_user_id') or creative_data.get('instagram_actor_id')
-        if not instagram_id and page_id:
-            from app.services.meta_instagram import resolve_page_backed_instagram_id
-
-            instagram_id = resolve_page_backed_instagram_id(
-                self, page_id, ad_account_id, page_cls=Page
-            )
-        if instagram_id:
-            object_story_spec['instagram_user_id'] = instagram_id
-
         params = {
             AdCreative.Field.name: creative_data.get('creativeName') or creative_data.get('name'),
             'url_tags': creative_data.get('urlParameters') or creative_data.get('url_tags') or '',
             AdCreative.Field.object_story_spec: object_story_spec,
         }
-        if not instagram_id:
-            # Fallback when the Page has no accessible page-backed Instagram account.
-            params['use_page_actor_override'] = True
+        from app.services.meta_instagram import (
+            create_ad_creative_with_instagram_identity,
+        )
 
-        return account.create_ad_creative(params=params)
+        return create_ad_creative_with_instagram_identity(
+            self,
+            account,
+            params,
+            object_story_spec,
+            creative_data=creative_data,
+            page_id=page_id,
+            ad_account_id=ad_account_id,
+            page_cls=Page,
+        )
 
     def create_ad(self, ad_data, ad_account_id=None):
         """Create an ad."""

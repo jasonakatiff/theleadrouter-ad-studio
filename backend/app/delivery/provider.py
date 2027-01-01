@@ -103,15 +103,18 @@ class DeliveryProvider(FacebookService):
     def __init__(self, access_token=None, ad_account_id=None):
         self.access_token = access_token
         self.ad_account_id = ad_account_id
+        self.app_id = os.getenv("FACEBOOK_APP_ID") or os.getenv("VITE_FACEBOOK_APP_ID")
+        self.app_secret = os.getenv("FACEBOOK_APP_SECRET") or os.getenv(
+            "VITE_FACEBOOK_APP_SECRET"
+        )
         self.account = None
         self.budget = RequestBudget()
         self.lane = "interactive"
         self.account_scope = None
         self.api = create_api(
             access_token=self.access_token,
-            app_id=os.getenv("FACEBOOK_APP_ID") or os.getenv("VITE_FACEBOOK_APP_ID"),
-            app_secret=os.getenv("FACEBOOK_APP_SECRET")
-            or os.getenv("VITE_FACEBOOK_APP_SECRET"),
+            app_id=self.app_id,
+            app_secret=self.app_secret,
             budget=self.budget,
         )
 

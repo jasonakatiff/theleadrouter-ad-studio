@@ -1,7 +1,7 @@
 import hashlib
 from datetime import timedelta
 
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
 
 from app.delivery.budget import now_utc
@@ -15,10 +15,22 @@ class PartialResult:
         self.payload = payload
 
 
+def _token_suffix(access_token):
+    return ":" + hashlib.sha256((access_token or "").encode()).hexdigest()[:16]
+
+
+def invalidate_metadata_pattern(pattern, access_token, engine):
+    full_pattern = pattern + _token_suffix(access_token)
+    with Session(engine) as write_db, write_db.begin():
+        write_db.execute(
+            delete(ProviderCache).where(ProviderCache.key.like(full_pattern))
+        )
+
+
 def cached_metadata(key, access_token, engine, load, force_refresh=False):
     from app.delivery.queue import get_settings
 
-    key += ":" + hashlib.sha256((access_token or "").encode()).hexdigest()[:16]
+    key += _token_suffix(access_token)
     with Session(engine) as read_db, read_db.begin():
         lifetime = get_settings(read_db).metadata_cache_hours
         if not force_refresh:
